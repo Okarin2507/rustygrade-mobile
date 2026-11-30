@@ -215,6 +215,23 @@ fn field_setters_touch_only_their_fields() {
 }
 
 #[test]
+fn usb_dsd_warmup_and_keep_alive_settings_default_normalize_and_clamp() {
+    let env = TestEnv::new("engine-usb-extras");
+    let engine = RustygradeEngine::new(env.app_dir.to_string_lossy().into_owned());
+    let s = engine.load_settings();
+    assert_eq!((s.usb_dsd_mode.as_str(), s.usb_warmup_ms, s.usb_keep_alive), ("auto", 300, true));
+    engine.set_usb_dsd_mode("DoP".into());
+    engine.set_usb_warmup_ms(99_999);
+    engine.set_usb_keep_alive(false);
+    let s = engine.load_settings();
+    assert_eq!((s.usb_dsd_mode.as_str(), s.usb_warmup_ms, s.usb_keep_alive), ("dop", 2000, false));
+    engine.set_usb_dsd_mode("bogus".into());
+    engine.set_usb_warmup_ms(-5);
+    let s = engine.load_settings();
+    assert_eq!((s.usb_dsd_mode.as_str(), s.usb_warmup_ms), ("auto", 0));
+}
+
+#[test]
 fn saf_tree_add_remove_is_atomic_and_idempotent() {
     let env = TestEnv::new("engine-trees");
     let engine = RustygradeEngine::new(env.app_dir.to_string_lossy().into_owned());

@@ -117,8 +117,34 @@ impl LyricsLoader {
         Self::load_raw_embedded(std::io::BufReader::new(file), audio_path)
     }
 
+    /// Lyrics from the ID3v2 tag a DSF / DFF file embeds (lofty cannot open DSD containers).
+    fn load_dsd_embedded<R: std::io::Read + std::io::Seek>(reader: &mut R) -> Option<String> {
+        let info = crate::dsd_file::probe(reader).ok()?;
+        let mut blob = crate::dsd_file::read_id3_blob(reader, &info)?;
+        // lofty's MPEG reader seeks back from the end for trailing tags: give it room (ID3 padding).
+        blob.extend_from_slice(&[0u8; 128]);
+        let text = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let tagged = Probe::new(std::io::Cursor::new(blob))
+                .set_file_type(lofty::file::FileType::Mpeg)
+                .options(ParseOptions::new().read_properties(false).read_cover_art(false))
+                .read()
+                .ok()?;
+            let tag = tagged.primary_tag().or_else(|| tagged.first_tag())?;
+            tag.get_string(ItemKey::Lyrics).map(str::to_owned)
+        }))
+        .ok()??;
+        if text.trim().is_empty() { None } else { Some(text) }
+    }
+
     /// Raw embedded lyrics text from any seekable reader.
-    pub fn load_raw_embedded<R: std::io::Read + std::io::Seek>(reader: R, hint: &Path) -> Option<String> {
+    pub fn load_raw_embedded<R: std::io::Read + std::io::Seek>(mut reader: R, hint: &Path) -> Option<String> {
+        if hint
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(crate::dsd_file::is_dsd_extension)
+        {
+            return Self::load_dsd_embedded(&mut reader);
+        }
         let text = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut probe = Probe::new(reader)
                 .options(ParseOptions::new().read_properties(false).read_cover_art(false));

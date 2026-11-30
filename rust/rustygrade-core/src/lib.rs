@@ -1,6 +1,8 @@
 pub mod backup;
 pub mod collections;
 pub mod covers;
+pub mod dsd_file;
+pub mod dsd_pcm;
 pub mod error_log;
 pub mod fsutil;
 pub mod library;

@@ -5,6 +5,9 @@
 //! to the track's exact sample rate, packs PCM samples bit-for-bit without dithering or scaling,
 //! streams over multi-URB isochronous USB transfers with explicit asynchronous feedback tracking,
 //! and exposes the DAC's UAC Feature Unit hardware volume control.
+//!
+//! DSD plays natively (UAC2 `RAW_DATA` alternate settings) or as DoP; the bytes are never
+//! altered either way.
 
 pub mod descriptors;
 pub mod format;
@@ -13,16 +16,22 @@ pub mod stream;
 pub mod timing;
 pub mod uac;
 pub mod usbfs;
+pub mod wire;
 
 use std::os::unix::io::RawFd;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use descriptors::{IsoSyncType, ParsedUsbAudio, StreamAltSetting, UacVersion, parse_raw_descriptors};
-use format::{InputPcmFormat, pack_pcm_to_wire, select_alt_setting};
+use format::{
+    DsdTransport, InputPcmFormat, pack_dop, pack_dsd_native, pack_pcm_to_wire, select_alt_setting,
+    select_dsd_alt_setting,
+};
 use stream::{IsoStreamParams, IsoStreamThread, StreamShared};
 use timing::UsbSpeed;
 use uac::{ProbedClockRoute, VolumeControlInfo};
+use wire::WireKind;
 
 #[derive(Debug, thiserror::Error)]
 pub enum UsbAudioError {
@@ -36,6 +45,8 @@ pub enum UsbAudioError {
     UnsupportedSampleRate { requested: u32, supported: Vec<u32> },
     #[error("DAC does not support {channels}-channel PCM playback")]
     UnsupportedChannels { channels: u8 },
+    #[error("DAC cannot play {dsd_rate} Hz DSD via {transport:?}")]
+    UnsupportedDsd { dsd_rate: u32, transport: DsdTransport },
     #[error("DAC rejected {requested} Hz clock (hardware stayed at {actual} Hz)")]
     SampleRateRejected { requested: u32, actual: u32 },
     #[error("USB control transfer failed: {0}")]
@@ -65,6 +76,8 @@ pub struct UsbDeviceCapabilities {
     pub max_channels: u8,
     pub has_async_feedback: bool,
     pub hardware_volume: Option<HardwareVolumeState>,
+    /// The DAC exposes native DSD (`RAW_DATA`) alternate settings.
+    pub native_dsd: bool,
 }
 
 /// Snapshot of the DAC's UAC Feature Unit hardware volume control.
@@ -95,27 +108,105 @@ impl From<VolumeControlInfo> for HardwareVolumeState {
     }
 }
 
+/// DSD part of an [`ActiveStreamInfo`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DsdStreamInfo {
+    /// 1-bit rate per channel (2_822_400 = DSD64).
+    pub dsd_rate: u32,
+    pub transport: DsdTransport,
+}
+
 /// Live parameters of the currently configured bit-perfect USB hardware stream.
 #[derive(Debug, Clone)]
 pub struct ActiveStreamInfo {
     pub uac_version: UacVersion,
+    /// Wire frame rate the DAC clock runs at (for DSD: `dsd_rate / bits per wire frame`).
     pub sample_rate: u32,
     pub bit_resolution: u8,
     pub subslot_bytes: u8,
     pub channels: u8,
     pub sync_type: IsoSyncType,
     pub has_feedback: bool,
+    /// Set when the stream carries DSD.
+    pub dsd: Option<DsdStreamInfo>,
+}
+
+/// What the producer writes into a configured stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StreamInput {
+    /// PCM in the given layout.
+    Pcm(InputPcmFormat),
+    /// Interleaved `DSD_U8` byte frames (one byte per channel, MSB = earliest bit).
+    Dsd { dsd_rate: u32, transport: DsdTransport },
+}
+
+impl StreamInput {
+    /// Input bytes that make up one wire frame (or one PCM frame) for `channels` and `alt`.
+    fn bytes_per_wire_frame(self, channels: u8, alt: &StreamAltSetting) -> usize {
+        let ch = usize::from(channels);
+        match self {
+            Self::Pcm(f) => ch * f.bytes_per_sample(),
+            Self::Dsd { transport: DsdTransport::Native, .. } => ch * usize::from(alt.subslot_bytes),
+            Self::Dsd { transport: DsdTransport::Dop, .. } => ch * 2,
+        }
+    }
+
+    fn wire_kind(self, alt: &StreamAltSetting) -> WireKind {
+        match self {
+            Self::Pcm(_) => WireKind::Pcm,
+            Self::Dsd { transport: DsdTransport::Native, .. } => WireKind::NativeDsd,
+            Self::Dsd { transport: DsdTransport::Dop, .. } => WireKind::Dop {
+                subslot_bytes: alt.subslot_bytes,
+                channels: alt.channels,
+            },
+        }
+    }
+}
+
+/// Silence sent ahead of real audio so the DAC has locked and unmuted before the first sample.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WarmupConfig {
+    /// After a PCM (re)configuration: new rate, bit depth, or the first stream of a session.
+    pub pcm: Duration,
+    /// After a DSD (re)configuration (DACs switching into DSD mode take longer).
+    pub dsd: Duration,
+}
+
+impl WarmupConfig {
+    /// `pcm_ms` for PCM; DSD gets twice that, at least 400 ms unless warm-up is off.
+    pub fn from_pcm_ms(pcm_ms: u32) -> Self {
+        let pcm = Duration::from_millis(u64::from(pcm_ms.min(3000)));
+        let dsd = if pcm.is_zero() { pcm } else { (pcm * 2).max(Duration::from_millis(400)) };
+        Self { pcm, dsd }
+    }
+
+    fn for_input(self, input: StreamInput) -> Duration {
+        match input {
+            StreamInput::Pcm(_) => self.pcm,
+            StreamInput::Dsd { .. } => self.dsd,
+        }
+    }
+}
+
+impl Default for WarmupConfig {
+    fn default() -> Self {
+        Self::from_pcm_ms(300)
+    }
 }
 
 struct ConfiguredStream {
     alt: StreamAltSetting,
+    /// Wire frame rate the DAC runs at.
     sample_rate: u32,
-    in_format: InputPcmFormat,
+    input: StreamInput,
     in_channels: u8,
     frame_bytes: usize,
+    wire: WireKind,
     shared: Arc<StreamShared>,
     thread: Option<IsoStreamThread>,
     pack_scratch: Vec<u8>,
+    /// Warm-up silence the next fresh iso thread sends first (zero once it has started).
+    warmup: Duration,
 }
 
 /// EP0 / descriptor half of a USB DAC session: probed capabilities, clock routing and the UAC
@@ -168,6 +259,7 @@ impl UsbDeviceControl {
             .parsed
             .alt_settings
             .iter()
+            .filter(|a| a.is_pcm())
             .map(|a| a.bit_resolution)
             .collect();
         bit_depths.sort_unstable();
@@ -196,7 +288,50 @@ impl UsbDeviceControl {
                 .iter()
                 .any(|a| a.feedback_endpoint.is_some()),
             hardware_volume: self.volume.map(HardwareVolumeState::from),
+            native_dsd: self.parsed.alt_settings.iter().any(StreamAltSetting::is_raw_dsd),
         }
+    }
+
+    /// Whether the DAC clock runs `rate` for `alt` (UAC2: any probed clock route; UAC1: the alt's
+    /// own rate list).
+    fn alt_runs_rate(&self, alt: &StreamAltSetting, rate: u32) -> bool {
+        match self.parsed.uac_version {
+            UacVersion::Uac2 => self.probed_clocks.iter().any(|c| c.supports(rate)),
+            UacVersion::Uac1 => alt.uac1_rates.as_ref().is_some_and(|r| r.supports(rate)),
+        }
+    }
+
+    /// Whether `dsd_rate` / `channels` can be sent via `transport` (no data is touched).
+    pub fn supports_dsd(&self, dsd_rate: u32, channels: u8, transport: DsdTransport) -> bool {
+        select_dsd_alt_setting(&self.parsed.alt_settings, transport, self.speed, dsd_rate, channels, |a, r| {
+            self.alt_runs_rate(a, r)
+        })
+        .is_some()
+    }
+
+    /// Mutes or unmutes the playback Feature Unit (verified by read-back). False when the DAC has
+    /// no mute control or it did not take.
+    pub fn set_mute(&self, muted: bool) -> bool {
+        match self.parsed.feature_unit.as_ref() {
+            Some(fu) if fu.has_mute() => {
+                uac::set_feature_mute_verified(self.fd, self.parsed.ac_interface, self.parsed.uac_version, fu, muted)
+            }
+            _ => false,
+        }
+    }
+
+    /// Single unverified mute write (for the transition mute, which runs on the audio path).
+    fn set_mute_fast(&self, muted: bool) -> bool {
+        match self.parsed.feature_unit.as_ref() {
+            Some(fu) if fu.has_mute() => {
+                uac::set_feature_mute(self.fd, self.parsed.ac_interface, self.parsed.uac_version, fu, muted).is_ok()
+            }
+            _ => false,
+        }
+    }
+
+    fn has_mute(&self) -> bool {
+        self.parsed.feature_unit.as_ref().is_some_and(descriptors::FeatureUnit::has_mute)
     }
 
     /// Returns true if this DAC natively supports `sample_rate` with zero resampling.
@@ -212,7 +347,7 @@ impl UsbDeviceControl {
                 .parsed
                 .alt_settings
                 .iter()
-                .any(|a| a.uac1_rates.as_ref().is_some_and(|r| r.supports(sample_rate))),
+                .any(|a| a.is_pcm() && a.uac1_rates.as_ref().is_some_and(|r| r.supports(sample_rate))),
         }
     }
 
@@ -308,6 +443,7 @@ impl StreamTelemetry {
     pub fn health(&self) -> StreamHealth {
         let h = &self.shared.health;
         let min_headroom = h.min_headroom_us.load(Ordering::Relaxed);
+        let nice = h.nice.load(Ordering::Relaxed);
         StreamHealth {
             stream_id: self.shared.id,
             queue_depth_us: h.queue_depth_us.load(Ordering::Relaxed),
@@ -321,6 +457,16 @@ impl StreamTelemetry {
                 stream::PRIORITY_DENIED => Some(false),
                 _ => None,
             },
+            realtime: nice == i32::MIN,
+            nice: if nice == i32::MIN { 0 } else { nice },
+            feedback_locked: match h.feedback.load(Ordering::Relaxed) {
+                stream::FEEDBACK_LOCKED => Some(true),
+                stream::FEEDBACK_ACQUIRING => Some(false),
+                _ => None,
+            },
+            clock_drift_ppm: h.drift_ppm.load(Ordering::Relaxed),
+            warming_up: self.shared.warming_up.load(Ordering::Relaxed),
+            standby: self.shared.standby.load(Ordering::Relaxed),
         }
     }
 }
@@ -341,11 +487,24 @@ pub struct StreamHealth {
     pub min_headroom_us: Option<u64>,
     /// Longest interval between two reaping wakeups of the iso thread (µs).
     pub max_wake_interval_us: u64,
-    /// URB submissions rejected without a disconnect (each drops that URB's audio and caps the
-    /// queue depth for a while).
+    /// URB submissions the host controller rejected (the audio is kept and resent, and the queue
+    /// depth that worked is remembered for the device).
     pub submit_failures: u64,
-    /// Whether the iso thread got its audio nice value; `None` before it first ran.
+    /// Whether the iso thread got a raised priority; `None` before it first ran.
     pub priority_elevated: Option<bool>,
+    /// The iso thread runs `SCHED_FIFO`.
+    pub realtime: bool,
+    /// Nice value of the iso thread (0 when unknown or real-time).
+    pub nice: i32,
+    /// Async feedback: `Some(true)` locked onto the DAC clock, `Some(false)` acquiring, `None`
+    /// when the endpoint has no feedback.
+    pub feedback_locked: Option<bool>,
+    /// DAC clock relative to nominal, from feedback (ppm).
+    pub clock_drift_ppm: i32,
+    /// Warm-up silence is being sent ahead of the audio.
+    pub warming_up: bool,
+    /// Paused, with the DAC kept fed with silence (instant resume).
+    pub standby: bool,
 }
 
 /// PCM half of a USB DAC session: the configured stream, its ring buffer and the real-time
@@ -354,6 +513,22 @@ pub struct UsbStreamControl {
     fd: RawFd,
     speed: UsbSpeed,
     stream: Option<ConfiguredStream>,
+    /// Host-controller queue limit learned on this device (see [`IsoStreamParams::depth_limit`]).
+    depth_limit: Arc<AtomicUsize>,
+    warmup: WarmupConfig,
+    /// The Feature Unit is muted for a stream transition: it must be unmuted once the new
+    /// stream's warm-up is under way ([`Self::start`]) or the stream goes away
+    /// ([`Self::unmute_if_needed`]).
+    dac_muted: bool,
+}
+
+/// A delayed unmute the caller has to perform (see [`UsbStreamControl::start`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PendingUnmute {
+    /// Wait this long (the warm-up silence is playing meanwhile) ...
+    pub after: Duration,
+    /// ... then unmute only if this stream is still the configured one.
+    pub stream_id: u64,
 }
 
 impl UsbStreamControl {
@@ -362,7 +537,45 @@ impl UsbStreamControl {
             fd: control.fd,
             speed: control.speed,
             stream: None,
+            depth_limit: Arc::new(AtomicUsize::new(0)),
+            warmup: WarmupConfig::default(),
+            dac_muted: false,
         }
+    }
+
+    /// Unmutes a DAC left muted by a transition (on shutdown, failures, or a delayed unmute whose
+    /// stream is still current). `stream_id`: only if this stream is still configured. The flag
+    /// stays set when the unmute did not verifiably take, so the next attempt retries it.
+    pub fn unmute_if_needed(&mut self, control: &UsbDeviceControl, stream_id: Option<u64>) {
+        if self.take_unmute(stream_id) && !control.set_mute(false) {
+            self.dac_muted = true;
+        }
+    }
+
+    /// Claims a pending transition unmute (clearing the flag) when one is due for `stream_id`
+    /// (any stream when `None`). The caller then unmutes without holding this half's lock and
+    /// calls [`Self::restore_unmute`] if that failed.
+    pub fn take_unmute(&mut self, stream_id: Option<u64>) -> bool {
+        if !self.dac_muted {
+            return false;
+        }
+        if let Some(id) = stream_id
+            && self.stream.as_ref().map(|s| s.shared.id) != Some(id)
+        {
+            return false;
+        }
+        self.dac_muted = false;
+        true
+    }
+
+    /// Puts back an unmute claimed with [`Self::take_unmute`] whose transfer failed.
+    pub fn restore_unmute(&mut self) {
+        self.dac_muted = true;
+    }
+
+    /// Sets the warm-up silence used by the next (re)configurations.
+    pub fn set_warmup(&mut self, warmup: WarmupConfig) {
+        self.warmup = warmup;
     }
 
     /// Telemetry handle of the currently configured stream (`None` when unconfigured).
@@ -401,89 +614,169 @@ impl UsbStreamControl {
         let alt = select_alt_setting(
             &control.parsed.alt_settings,
             control.parsed.uac_version,
+            control.speed,
             sample_rate,
             in_channels,
             wanted_bits,
         )
         .ok_or(UsbAudioError::UnsupportedChannels { channels: in_channels })?
         .clone();
+        self.configure_alt(control, alt, sample_rate, in_channels, StreamInput::Pcm(in_format))
+    }
 
+    /// Configures native DSD or DoP playback of `dsd_rate` (1-bit rate per channel) with
+    /// `channels`. The producer then writes interleaved `DSD_U8` byte frames.
+    pub fn configure_dsd(
+        &mut self,
+        control: &UsbDeviceControl,
+        dsd_rate: u32,
+        channels: u8,
+        transport: DsdTransport,
+    ) -> Result<ActiveStreamInfo, UsbAudioError> {
+        let (alt, wire_rate) = select_dsd_alt_setting(
+            &control.parsed.alt_settings,
+            transport,
+            control.speed,
+            dsd_rate,
+            channels,
+            |a, r| control.alt_runs_rate(a, r),
+        )
+        .map(|(a, r)| (a.clone(), r))
+        .ok_or(UsbAudioError::UnsupportedDsd { dsd_rate, transport })?;
+        self.configure_alt(control, alt, wire_rate, channels, StreamInput::Dsd { dsd_rate, transport })
+    }
+
+    fn configure_alt(
+        &mut self,
+        control: &UsbDeviceControl,
+        alt: StreamAltSetting,
+        wire_rate: u32,
+        in_channels: u8,
+        input: StreamInput,
+    ) -> Result<ActiveStreamInfo, UsbAudioError> {
         // Fast path: gapless track change with identical USB hardware configuration.
         if let Some(existing) = self.stream.as_mut()
             && !existing.shared.disconnected.load(Ordering::Acquire)
-            && existing.sample_rate == sample_rate
+            && existing.sample_rate == wire_rate
             && existing.alt.alt_setting == alt.alt_setting
             && existing.in_channels == in_channels
-            && existing.in_format == in_format
+            && existing.input == input
         {
             // SeqCst and in this order: the iso thread's `publish_drained` relies on it.
             existing.shared.eos.store(false, Ordering::SeqCst);
             existing.shared.drained.store(false, Ordering::SeqCst);
-            return Ok(active_info_of(&alt, control.parsed.uac_version, sample_rate));
+            return Ok(active_info_of(&alt, control.parsed.uac_version, wire_rate, input));
+        }
+
+        // Clock and altsetting changes click on many DACs: mute the Feature Unit (when it has a
+        // mute control) until the new stream's warm-up silence is under way.
+        let warmup = self.warmup.for_input(input);
+        if !warmup.is_zero() && control.has_mute() {
+            if !self.dac_muted {
+                // Even a partly failed write may have muted some channels: always plan the
+                // unmute (a verified one), never leave the DAC muted.
+                let _ = control.set_mute_fast(true);
+                self.dac_muted = true;
+            }
+        } else {
+            self.unmute_if_needed(control, None);
         }
 
         // Teardown any existing stream before switching sample rate / altsetting.
         self.stop();
 
-        let confirmed_rate = uac::configure_hardware_stream(
+        let confirmed_rate = match uac::configure_hardware_stream(
             control.fd,
             &control.parsed,
             &control.probed_clocks,
             &alt,
-            sample_rate,
-        )?;
+            wire_rate,
+        ) {
+            Ok(r) => r,
+            Err(e) => {
+                self.unmute_if_needed(control, None);
+                return Err(e);
+            }
+        };
 
-        let frame_bytes = usize::from(alt.channels) * usize::from(alt.subslot_bytes);
+        let frame_bytes = alt.frame_bytes();
         // ~350 ms ring buffer (rounded to power of two) — resilient against Android screen-off jitter.
         let target_ring_bytes = (usize::try_from(confirmed_rate).unwrap_or(48_000) * frame_bytes * 350) / 1000;
         let shared = Arc::new(StreamShared::new(target_ring_bytes.max(32_768)));
 
         self.stream = Some(ConfiguredStream {
+            wire: input.wire_kind(&alt),
             alt: alt.clone(),
             sample_rate: confirmed_rate,
-            in_format,
+            input,
             in_channels,
             frame_bytes,
             shared,
             thread: None,
             pack_scratch: Vec::with_capacity(16_384),
+            warmup,
         });
 
-        Ok(active_info_of(&alt, control.parsed.uac_version, confirmed_rate))
+        Ok(active_info_of(&alt, control.parsed.uac_version, confirmed_rate, input))
     }
 
-    fn stream_params(fd: RawFd, speed: UsbSpeed, s: &ConfiguredStream) -> IsoStreamParams {
+    fn stream_params(&self, s: &ConfiguredStream, warmup: Duration) -> IsoStreamParams {
+        let resume = match s.input {
+            StreamInput::Pcm(_) => self.warmup.pcm / 2,
+            StreamInput::Dsd { .. } => self.warmup.dsd / 2,
+        };
         IsoStreamParams {
-            fd,
+            fd: self.fd,
             sample_rate: s.sample_rate,
             frame_bytes: s.frame_bytes,
-            speed,
+            speed: self.speed,
             out_ep: s.alt.out_endpoint.clone(),
             fb_ep: s.alt.feedback_endpoint,
+            wire: s.wire,
+            warmup_us: u64::try_from(warmup.as_micros()).unwrap_or(u64::MAX),
+            resume_warmup_us: u64::try_from(resume.as_micros()).unwrap_or(u64::MAX),
+            depth_limit: Arc::clone(&self.depth_limit),
         }
     }
 
     /// Starts (or resumes) the real-time isochronous streaming thread.
-    pub fn start(&mut self) -> Result<(), UsbAudioError> {
-        let s = self.stream.as_mut().ok_or(UsbAudioError::NotConfigured)?;
+    ///
+    /// Returns the delayed unmute the caller must perform (via [`Self::unmute_if_needed`]) when
+    /// the configuration muted the DAC for the transition. It is left to the caller because it is
+    /// an EP0 transfer that must not block the audio thread.
+    pub fn start(&mut self) -> Result<Option<PendingUnmute>, UsbAudioError> {
+        let Some(s) = self.stream.as_ref() else {
+            return Err(UsbAudioError::NotConfigured);
+        };
         if s.shared.disconnected.load(Ordering::Acquire) {
             return Err(UsbAudioError::Disconnected);
         }
         if let Some(thread) = s.thread.as_ref() {
-            // Paused (draining or idle) thread: feed the bus again, seamlessly if it is still
-            // draining.
+            // Paused (draining or in standby) thread: feed the bus again, seamlessly.
             thread.resume();
-            return Ok(());
+            return Ok(None);
         }
+        let params = self.stream_params(s, s.warmup);
+        let s = self.stream.as_mut().expect("checked above");
         s.shared.paused.store(false, Ordering::Release);
-        let params = Self::stream_params(self.fd, self.speed, s);
         s.thread = Some(IsoStreamThread::start(params, Arc::clone(&s.shared)));
-        Ok(())
+        let unmute = self.dac_muted.then(|| PendingUnmute {
+            after: s.warmup / 2,
+            stream_id: s.shared.id,
+        });
+        s.warmup = Duration::ZERO;
+        Ok(unmute)
     }
 
-    /// Pauses without blocking: the thread stops pulling from the ring and lets the ~100 ms of
-    /// already-queued URBs play out, so no audio is dropped and the frame clock stays exact.
-    /// Buffered ring audio is preserved for [`Self::start`].
+    /// True while the DAC is muted for a stream transition.
+    pub fn dac_muted(&self) -> bool {
+        self.dac_muted
+    }
+
+    /// Pauses without blocking: the thread stops taking audio from the ring, lets the queued URBs
+    /// play out (no audio is dropped, the frame clock stays exact), then keeps the DAC fed with
+    /// silence (hot standby) so resuming is instant. Buffered ring audio is kept for
+    /// [`Self::start`].
     pub fn pause(&mut self) {
         if let Some(s) = self.stream.as_ref()
             && let Some(thread) = s.thread.as_ref()
@@ -493,36 +786,44 @@ impl UsbStreamControl {
     }
 
     /// Flushes all buffered audio and resets the frame clock (called on seek / track reload).
-    /// Discards the queued URBs at once, even mid-drain, so a seek is not delayed by old audio.
+    /// Discards the queued URBs at once, even mid-drain, so a seek is not delayed by old audio,
+    /// while keeping the bus running so the DAC does not re-mute.
     pub fn flush(&mut self) {
-        if let Some(s) = self.stream.as_mut() {
-            let was_running = s.thread.is_some() && !s.shared.paused.load(Ordering::Acquire);
-            if let Some(thread) = s.thread.take() {
-                thread.stop();
-            }
-            s.shared.ring.clear();
-            s.shared.played_frames.store(0, Ordering::Release);
-            s.shared.submitted_real_frames.store(0, Ordering::Release);
-            s.shared.eos.store(false, Ordering::Release);
-            s.shared.drained.store(false, Ordering::Release);
-            if was_running && !s.shared.disconnected.load(Ordering::Acquire) {
-                let params = Self::stream_params(self.fd, self.speed, s);
-                s.thread = Some(IsoStreamThread::start(params, Arc::clone(&s.shared)));
-            }
+        let Some(s) = self.stream.as_mut() else { return };
+        s.shared.eos.store(false, Ordering::Release);
+        s.shared.drained.store(false, Ordering::Release);
+        if s.thread.as_ref().is_some_and(IsoStreamThread::flush) {
+            return;
+        }
+        // No thread, or it did not answer in time: the old way, stop and restart.
+        let was_running = s.thread.is_some() && !s.shared.paused.load(Ordering::Acquire);
+        if let Some(thread) = s.thread.take() {
+            thread.stop();
+        }
+        s.shared.ring.clear();
+        s.shared.played_frames.store(0, Ordering::Release);
+        s.shared.submitted_real_frames.store(0, Ordering::Release);
+        s.shared.eos.store(false, Ordering::Release);
+        s.shared.drained.store(false, Ordering::Release);
+        if was_running && !s.shared.disconnected.load(Ordering::Acquire) {
+            let params = self.stream_params(self.stream.as_ref().expect("present"), Duration::ZERO);
+            let s = self.stream.as_mut().expect("present");
+            s.thread = Some(IsoStreamThread::start(params, Arc::clone(&s.shared)));
         }
     }
 
-    /// Writes raw PCM bytes (matching the configured `InputPcmFormat`) into the ring buffer.
+    /// Writes PCM bytes (matching the configured `InputPcmFormat`) or, for a DSD stream,
+    /// interleaved `DSD_U8` byte frames into the ring buffer.
     ///
-    /// Returns the number of **input** bytes consumed (always a whole number of audio frames;
+    /// Returns the number of **input** bytes consumed (always a whole number of wire frames;
     /// returns `0` when the ring buffer is full so ExoPlayer retries on its next render pass).
     pub fn write_pcm(&mut self, pcm: &[u8]) -> Result<usize, UsbAudioError> {
         let s = self.stream.as_mut().ok_or(UsbAudioError::NotConfigured)?;
         if s.shared.disconnected.load(Ordering::Acquire) {
             return Err(UsbAudioError::Disconnected);
         }
-        let in_frame_bytes = usize::from(s.in_channels) * s.in_format.bytes_per_sample();
-        if in_frame_bytes == 0 || pcm.len() < in_frame_bytes {
+        let in_unit = s.input.bytes_per_wire_frame(s.in_channels, &s.alt);
+        if in_unit == 0 || pcm.len() < in_unit {
             return Ok(0);
         }
         let free_wire_bytes = s.shared.ring.available_write();
@@ -530,46 +831,59 @@ impl UsbStreamControl {
         if max_frames == 0 {
             return Ok(0);
         }
-        // Only whole input frames are ever consumed; a trailing partial frame stays with the caller.
-        let avail_in_frames = pcm.len() / in_frame_bytes;
-        let take_frames = avail_in_frames.min(max_frames);
-        let take_in_bytes = take_frames * in_frame_bytes;
+        // Only whole wire frames are ever consumed; a trailing partial one stays with the caller.
+        let take_frames = (pcm.len() / in_unit).min(max_frames);
+        let take_in_bytes = take_frames * in_unit;
 
-        // Zero-copy fast path: the wire layout equals the input layout, so write straight into the
-        // ring (the single producer already checked that `take_frames` fit).
-        if s.in_channels == s.alt.channels
+        let channels_match = s.in_channels == s.alt.channels;
+        let passthrough = channels_match
             && matches!(
-                (s.in_format, s.alt.subslot_bytes),
-                (InputPcmFormat::Pcm16Le, 2) | (InputPcmFormat::Pcm24Le, 3) | (InputPcmFormat::Pcm32Le, 4)
-            )
-        {
+                (s.input, s.alt.subslot_bytes),
+                (StreamInput::Pcm(InputPcmFormat::Pcm16Le), 2)
+                    | (StreamInput::Pcm(InputPcmFormat::Pcm24Le), 3)
+                    | (StreamInput::Pcm(InputPcmFormat::Pcm32Le), 4)
+                    | (StreamInput::Dsd { transport: DsdTransport::Native, .. }, 1)
+            );
+        if passthrough {
+            // Zero-copy: the wire layout equals the input layout, so write straight into the ring
+            // (the single producer already checked that `take_frames` fit).
             let written = s.shared.ring.write(&pcm[..take_in_bytes]);
-            return Ok((written / in_frame_bytes) * in_frame_bytes);
+            return Ok((written / in_unit) * in_unit);
         }
 
         s.pack_scratch.clear();
-        let packed_frames = pack_pcm_to_wire(
-            &pcm[..take_in_bytes],
-            s.in_format,
-            s.in_channels,
-            s.alt.channels,
-            s.alt.subslot_bytes,
-            &mut s.pack_scratch,
-        );
-        if packed_frames == 0 {
+        let input = &pcm[..take_in_bytes];
+        let packed = match s.input {
+            StreamInput::Pcm(fmt) => pack_pcm_to_wire(
+                input,
+                fmt,
+                s.in_channels,
+                s.alt.channels,
+                s.alt.subslot_bytes,
+                &mut s.pack_scratch,
+            ),
+            StreamInput::Dsd { .. } if !channels_match => 0,
+            StreamInput::Dsd { transport: DsdTransport::Native, .. } => {
+                pack_dsd_native(input, s.in_channels, s.alt.subslot_bytes, &mut s.pack_scratch)
+            }
+            StreamInput::Dsd { transport: DsdTransport::Dop, .. } => {
+                pack_dop(input, s.in_channels, s.alt.subslot_bytes, &mut s.pack_scratch)
+            }
+        };
+        if packed == 0 {
             return Ok(0);
         }
         let written_wire = s.shared.ring.write(&s.pack_scratch);
         let written_frames = written_wire / s.frame_bytes;
-        Ok(written_frames * in_frame_bytes)
+        Ok(written_frames * in_unit)
     }
 
-    /// Signals end-of-stream so the streaming thread drains all queued PCM cleanly.
+    /// Signals end-of-stream so the streaming thread drains all queued audio cleanly.
     pub fn mark_end_of_stream(&mut self) {
         if let Some(s) = self.stream.as_mut() {
             s.shared.eos.store(true, Ordering::SeqCst);
-            // Ring first, then parked: the thread only takes ring data after clearing `idle`, so an
-            // empty ring followed by a parked thread proves nothing is still queued on the bus.
+            // Ring first, then parked: the thread only takes ring data while not paused, so an
+            // empty ring followed by a parked thread proves nothing real is still queued on the bus.
             let ring_empty = s.shared.ring.available_read() == 0;
             let thread_idle = s.thread.is_none() || s.shared.is_parked();
             if ring_empty && thread_idle {
@@ -646,12 +960,30 @@ impl UsbAudioSession {
             .configure(&self.control, sample_rate, in_channels, in_format, source_bits)
     }
 
-    /// Starts (or resumes) the real-time isochronous streaming thread.
+    /// See [`UsbStreamControl::configure_dsd`].
+    pub fn configure_dsd(
+        &mut self,
+        dsd_rate: u32,
+        channels: u8,
+        transport: DsdTransport,
+    ) -> Result<ActiveStreamInfo, UsbAudioError> {
+        if self.closed {
+            return Err(UsbAudioError::Disconnected);
+        }
+        self.stream.configure_dsd(&self.control, dsd_rate, channels, transport)
+    }
+
+    /// Starts (or resumes) the real-time isochronous streaming thread. A DAC muted for the
+    /// transition is unmuted here after the returned wait (this convenience type has no worker).
     pub fn start(&mut self) -> Result<(), UsbAudioError> {
         if self.closed {
             return Err(UsbAudioError::Disconnected);
         }
-        self.stream.start()
+        if let Some(unmute) = self.stream.start()? {
+            std::thread::sleep(unmute.after);
+            self.stream.unmute_if_needed(&self.control, Some(unmute.stream_id));
+        }
+        Ok(())
     }
 
     /// See [`UsbStreamControl::pause`]: non-blocking, the queued URBs play out first.
@@ -731,6 +1063,7 @@ impl UsbAudioSession {
             return;
         }
         self.stream.stop();
+        self.stream.unmute_if_needed(&self.control, None);
         self.control.park();
         self.closed = true;
     }
@@ -747,7 +1080,7 @@ impl Drop for UsbAudioSession {
     }
 }
 
-fn active_info_of(alt: &StreamAltSetting, uac_version: UacVersion, sample_rate: u32) -> ActiveStreamInfo {
+fn active_info_of(alt: &StreamAltSetting, uac_version: UacVersion, sample_rate: u32, input: StreamInput) -> ActiveStreamInfo {
     ActiveStreamInfo {
         uac_version,
         sample_rate,
@@ -756,6 +1089,10 @@ fn active_info_of(alt: &StreamAltSetting, uac_version: UacVersion, sample_rate: 
         channels: alt.channels,
         sync_type: alt.out_endpoint.sync_type,
         has_feedback: alt.feedback_endpoint.is_some(),
+        dsd: match input {
+            StreamInput::Pcm(_) => None,
+            StreamInput::Dsd { dsd_rate, transport } => Some(DsdStreamInfo { dsd_rate, transport }),
+        },
     }
 }
 
@@ -781,7 +1118,7 @@ mod tests {
     use super::*;
     use descriptors::{IsoEndpoint, IsoSyncType};
 
-    fn stream_with(in_format: InputPcmFormat, in_channels: u8, channels: u8, subslot_bytes: u8) -> UsbStreamControl {
+    fn stream_with_input(input: StreamInput, in_channels: u8, channels: u8, subslot_bytes: u8) -> UsbStreamControl {
         let alt = StreamAltSetting {
             interface_number: 1,
             alt_setting: 1,
@@ -799,22 +1136,36 @@ mod tests {
             },
             feedback_endpoint: None,
             uac1_rates: None,
+            format: if matches!(input, StreamInput::Dsd { transport: DsdTransport::Native, .. }) {
+                descriptors::AltFormat::RawDsd
+            } else {
+                descriptors::AltFormat::Pcm
+            },
         };
         let frame_bytes = usize::from(channels) * usize::from(subslot_bytes);
         UsbStreamControl {
             fd: -1,
             speed: UsbSpeed::High,
+            depth_limit: Arc::new(AtomicUsize::new(0)),
+            warmup: WarmupConfig::default(),
+            dac_muted: false,
             stream: Some(ConfiguredStream {
+                wire: input.wire_kind(&alt),
                 alt,
                 sample_rate: 48_000,
-                in_format,
+                input,
                 in_channels,
                 frame_bytes,
                 shared: Arc::new(StreamShared::new(4096)),
                 thread: None,
                 pack_scratch: Vec::new(),
+                warmup: Duration::ZERO,
             }),
         }
+    }
+
+    fn stream_with(in_format: InputPcmFormat, in_channels: u8, channels: u8, subslot_bytes: u8) -> UsbStreamControl {
+        stream_with_input(StreamInput::Pcm(in_format), in_channels, channels, subslot_bytes)
     }
 
     fn drain(s: &UsbStreamControl) -> Vec<u8> {
@@ -860,7 +1211,7 @@ mod tests {
         s.stream.as_ref().unwrap().shared.played_frames.store(48_000, Ordering::Release);
         assert_eq!(t.played_position_us(), 1_000_000);
         assert_eq!(t.buffer_duration_us(), (4096 / 4) * 1_000_000 / 48_000);
-        assert!(UsbStreamControl { fd: -1, speed: UsbSpeed::High, stream: None }.telemetry().is_none());
+        assert!(UsbStreamControl { fd: -1, speed: UsbSpeed::High, stream: None, depth_limit: Arc::new(AtomicUsize::new(0)), warmup: WarmupConfig::default(), dac_muted: false }.telemetry().is_none());
     }
 
     #[test]
@@ -878,6 +1229,12 @@ mod tests {
                 max_wake_interval_us: 0,
                 submit_failures: 0,
                 priority_elevated: None,
+                realtime: false,
+                nice: 0,
+                feedback_locked: None,
+                clock_drift_ppm: 0,
+                warming_up: false,
+                standby: false,
             }
         );
         let h = &s.stream.as_ref().unwrap().shared.health;
@@ -902,5 +1259,42 @@ mod tests {
         s.write_pcm(&[1, 0, 2, 0]).unwrap();
         s.mark_end_of_stream();
         assert!(!s.telemetry().unwrap().is_drained(), "queued PCM still has to play");
+    }
+
+    #[test]
+    fn native_dsd_u32_consumes_whole_words_and_reorders_per_channel() {
+        let native = StreamInput::Dsd { dsd_rate: 2_822_400, transport: DsdTransport::Native };
+        let mut s = stream_with_input(native, 2, 2, 4);
+        // 5 stereo byte frames: one whole 4-byte word per channel, one frame left over.
+        let input = [0x10, 0x20, 0x11, 0x21, 0x12, 0x22, 0x13, 0x23, 0x14, 0x24];
+        assert_eq!(s.write_pcm(&input).unwrap(), 8);
+        assert_eq!(drain(&s), [0x10, 0x11, 0x12, 0x13, 0x20, 0x21, 0x22, 0x23]);
+    }
+
+    #[test]
+    fn native_dsd_u8_is_a_straight_copy() {
+        let native = StreamInput::Dsd { dsd_rate: 2_822_400, transport: DsdTransport::Native };
+        let mut s = stream_with_input(native, 2, 2, 1);
+        let input = [1, 2, 3, 4, 5];
+        assert_eq!(s.write_pcm(&input).unwrap(), 4);
+        assert_eq!(drain(&s), [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn dop_consumes_byte_pairs() {
+        let dop = StreamInput::Dsd { dsd_rate: 2_822_400, transport: DsdTransport::Dop };
+        let mut s = stream_with_input(dop, 2, 2, 3);
+        let input = [0xA0, 0xB0, 0xA1, 0xB1, 0xA2, 0xB2];
+        assert_eq!(s.write_pcm(&input).unwrap(), 4, "the third byte frame waits for its partner");
+        assert_eq!(drain(&s), [0xA1, 0xA0, 0, 0xB1, 0xB0, 0]);
+    }
+
+    #[test]
+    fn warmup_config_scales_dsd() {
+        let w = WarmupConfig::from_pcm_ms(150);
+        assert_eq!((w.pcm, w.dsd), (Duration::from_millis(150), Duration::from_millis(400)));
+        let w = WarmupConfig::from_pcm_ms(500);
+        assert_eq!(w.dsd, Duration::from_millis(1000));
+        assert_eq!(WarmupConfig::from_pcm_ms(0).dsd, Duration::ZERO);
     }
 }

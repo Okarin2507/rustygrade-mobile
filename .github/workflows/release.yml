@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       versionName:
-        description: "Release versionName (e.g. 1.0.0). workflow_dispatch builds artifacts only; it never publishes a GitHub Release."
+        description: "Release versionName (e.g. 1.1.0). workflow_dispatch builds artifacts only; it never publishes a GitHub Release."
         required: false
         default: "1.0.0"
 
@@ -89,11 +89,11 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
-            VERSION_NAME="${INPUT_VERSION_NAME:-1.0.0}"
+            VERSION_NAME="${INPUT_VERSION_NAME:-1.1.0}"
           else
             VERSION_NAME="${REF_NAME#v}"
           fi
-          VERSION_NAME="${VERSION_NAME:-1.0.0}"
+          VERSION_NAME="${VERSION_NAME:-1.1.0}"
           if [[ ! "${VERSION_NAME}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
             echo "error: invalid versionName '${VERSION_NAME}'" >&2
             exit 1

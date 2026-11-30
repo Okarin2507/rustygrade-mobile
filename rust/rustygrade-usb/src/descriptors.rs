@@ -7,6 +7,7 @@
 //! - Playback Feature Unit (hardware DAC volume & mute controls)
 //! - AudioStreaming (AS) OUT interfaces, alternate settings, PCM Type I formats,
 //!   isochronous OUT endpoints, and explicit asynchronous feedback IN endpoints.
+//! - UAC2 Type I `RAW_DATA` alternate settings (native DSD, as used by XMOS-class DACs).
 
 use crate::UsbAudioError;
 
@@ -45,6 +46,8 @@ const EP_GENERAL: u8 = 0x01;
 const FORMAT_TYPE_I: u8 = 0x01;
 const UAC1_FORMAT_PCM: u16 = 0x0001;
 const UAC2_FORMAT_PCM_BIT: u32 = 1 << 0;
+/// UAC2 Type I `RAW_DATA` (bit 31): undecoded bytes, which DSD-capable DACs use for native DSD.
+const UAC2_FORMAT_RAW_DATA_BIT: u32 = 1 << 31;
 
 // Terminal types.
 const TERMINAL_USB_STREAMING: u16 = 0x0101;
@@ -122,7 +125,16 @@ pub struct FeedbackEndpoint {
     pub interval: u8,
 }
 
-/// One playable PCM alternate setting on an AudioStreaming OUT interface.
+/// What an alternate setting carries on the wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AltFormat {
+    /// Type I PCM (little-endian, MSB-aligned in `subslot_bytes`).
+    Pcm,
+    /// Type I `RAW_DATA`: native DSD, `subslot_bytes` DSD bytes per channel per frame.
+    RawDsd,
+}
+
+/// One playable alternate setting (PCM or native DSD) on an AudioStreaming OUT interface.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamAltSetting {
     pub interface_number: u8,
@@ -137,6 +149,22 @@ pub struct StreamAltSetting {
     pub feedback_endpoint: Option<FeedbackEndpoint>,
     /// Populated for UAC1; UAC2 rates are queried dynamically from the Clock Source.
     pub uac1_rates: Option<Uac1SampleRates>,
+    pub format: AltFormat,
+}
+
+impl StreamAltSetting {
+    pub fn is_pcm(&self) -> bool {
+        self.format == AltFormat::Pcm
+    }
+
+    pub fn is_raw_dsd(&self) -> bool {
+        self.format == AltFormat::RawDsd
+    }
+
+    /// Bytes per wire frame (all channels).
+    pub fn frame_bytes(&self) -> usize {
+        usize::from(self.channels) * usize::from(self.subslot_bytes)
+    }
 }
 
 /// UAC2 Clock Source entity.
@@ -244,7 +272,8 @@ pub struct ParsedUsbAudio {
     pub config_value: u8,
     pub uac_version: UacVersion,
     pub ac_interface: u8,
-    /// All playable PCM alternate settings (grouped on the chosen playback AS interface).
+    /// All playable PCM and native-DSD alternate settings (grouped on the chosen playback AS
+    /// interface). PCM consumers must filter with [`StreamAltSetting::is_pcm`].
     pub alt_settings: Vec<StreamAltSetting>,
     /// UAC2 clock routes reachable from the playback terminal (in preference order).
     pub clock_routes: Vec<ClockRoute>,
@@ -350,6 +379,7 @@ struct PendingAlt {
     uac_version: Option<UacVersion>,
     terminal_link: Option<u8>,
     is_pcm: bool,
+    is_raw_dsd: bool,
     channels: u8,
     subslot_bytes: u8,
     bit_resolution: u8,
@@ -362,7 +392,18 @@ struct PendingAlt {
 impl PendingAlt {
     fn into_stream_alt(self) -> Option<StreamAltSetting> {
         let out_ep = self.out_endpoint?;
-        if !self.is_pcm || self.channels == 0 || !matches!(self.subslot_bytes, 2..=4) || self.bit_resolution == 0 {
+        let format = if self.is_pcm {
+            AltFormat::Pcm
+        } else if self.is_raw_dsd {
+            AltFormat::RawDsd
+        } else {
+            return None;
+        };
+        let subslot_ok = match format {
+            AltFormat::Pcm => matches!(self.subslot_bytes, 2..=4),
+            AltFormat::RawDsd => matches!(self.subslot_bytes, 1..=4),
+        };
+        if self.channels == 0 || !subslot_ok || self.bit_resolution == 0 {
             return None;
         }
         // Pick explicit feedback IN endpoint matching usage bits or UAC1 bSynchAddress.
@@ -390,6 +431,7 @@ impl PendingAlt {
             out_endpoint: out_ep,
             feedback_endpoint: feedback,
             uac1_rates: self.uac1_rates,
+            format,
         })
     }
 }
@@ -552,7 +594,7 @@ fn parse_configuration(
 
     let ac_if = ac_interface.ok_or(UsbAudioError::NoAudioControlInterface)?;
     let ver = uac_version.unwrap_or(UacVersion::Uac1);
-    if all_alts.is_empty() {
+    if !all_alts.iter().any(StreamAltSetting::is_pcm) {
         return Err(UsbAudioError::NoAudioStreamingInterface);
     }
 
@@ -748,6 +790,8 @@ fn parse_as_descriptor(d: &[u8], ver: UacVersion, alt: &mut PendingAlt) {
                 let format_type = d[5];
                 let bm_formats = u32::from_le_bytes([d[6], d[7], d[8], d[9]]);
                 alt.is_pcm = format_type == FORMAT_TYPE_I && (bm_formats & UAC2_FORMAT_PCM_BIT) != 0;
+                // An alt that also offers PCM is used as PCM; RAW_DATA alone marks native DSD.
+                alt.is_raw_dsd = !alt.is_pcm && format_type == FORMAT_TYPE_I && (bm_formats & UAC2_FORMAT_RAW_DATA_BIT) != 0;
                 alt.channels = d[10];
             }
             _ => {}
@@ -791,7 +835,7 @@ fn parse_as_descriptor(d: &[u8], ver: UacVersion, alt: &mut PendingAlt) {
 }
 
 fn pick_best_as_interface(alts: &[StreamAltSetting], topology: &AudioTopology) -> u8 {
-    let mut best_if = alts[0].interface_number;
+    let mut best_if = alts.iter().find(|a| a.is_pcm()).unwrap_or(&alts[0]).interface_number;
     let mut best_score = (0u8, 0u8, 0u8);
 
     let mut seen: Vec<u8> = Vec::new();
@@ -800,7 +844,13 @@ fn pick_best_as_interface(alts: &[StreamAltSetting], topology: &AudioTopology) -
             continue;
         }
         seen.push(a.interface_number);
-        let group: Vec<&StreamAltSetting> = alts.iter().filter(|x| x.interface_number == a.interface_number).collect();
+        let group: Vec<&StreamAltSetting> = alts
+            .iter()
+            .filter(|x| x.interface_number == a.interface_number && x.is_pcm())
+            .collect();
+        if group.is_empty() {
+            continue;
+        }
         let usb_stream_linked = group.iter().any(|x| {
             topology
                 .input_terminals
@@ -953,6 +1003,16 @@ pub(crate) mod tests {
     ///   alt 2 (32-bit in 4-byte S32_LE, async OUT 0x01 + FB IN 0x81),
     ///   alt 3 (16-bit in 2-byte S16_LE, async OUT 0x01 + FB IN 0x81).
     pub(crate) fn sample_uac2_dac_descriptors() -> Vec<u8> {
+        build_uac2_dac_descriptors(false)
+    }
+
+    /// [`sample_uac2_dac_descriptors`] plus alt 4: native DSD (`RAW_DATA`, 4-byte subslot, like
+    /// XMOS DACs) on the same interface and endpoints.
+    pub(crate) fn sample_uac2_dsd_dac_descriptors() -> Vec<u8> {
+        build_uac2_dac_descriptors(true)
+    }
+
+    fn build_uac2_dac_descriptors(with_dsd: bool) -> Vec<u8> {
         let mut dev = vec![
             18, DESC_DEVICE, 0x00, 0x02, // bcdUSB 2.00
             0xEF, 0x02, 0x01, 64,        // IAD misc class, ep0 64B
@@ -986,11 +1046,12 @@ pub(crate) mod tests {
         cfg_body.extend_from_slice(&[9, DESC_INTERFACE, 1, 0, 0, CLASS_AUDIO, SUBCLASS_AUDIOSTREAMING, PROTO_UAC2, 0]);
 
         // Helper for UAC2 AS altsetting
-        let push_alt = |buf: &mut Vec<u8>, alt: u8, subslot: u8, bits: u8, mps: u16| {
+        let push_alt_fmt = |buf: &mut Vec<u8>, alt: u8, subslot: u8, bits: u8, mps: u16, bm_formats: u32| {
             buf.extend_from_slice(&[9, DESC_INTERFACE, 1, alt, 2, CLASS_AUDIO, SUBCLASS_AUDIOSTREAMING, PROTO_UAC2, 0]);
-            // AS_GENERAL (16 bytes): terminal=1, controls=0, formatType=1, bmFormats=PCM(1), channels=2
+            // AS_GENERAL (16 bytes): terminal=1, controls=0, formatType=1, bmFormats, channels=2
+            let f = bm_formats.to_le_bytes();
             buf.extend_from_slice(&[
-                16, DESC_CS_INTERFACE, AS_GENERAL, 1, 0, FORMAT_TYPE_I, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
+                16, DESC_CS_INTERFACE, AS_GENERAL, 1, 0, FORMAT_TYPE_I, f[0], f[1], f[2], f[3], 2, 3, 0, 0, 0, 0,
             ]);
             // FORMAT_TYPE I (6 bytes): subslot, bitResolution
             buf.extend_from_slice(&[6, DESC_CS_INTERFACE, AS_FORMAT_TYPE, FORMAT_TYPE_I, subslot, bits]);
@@ -1003,9 +1064,15 @@ pub(crate) mod tests {
             buf.extend_from_slice(&[7, DESC_ENDPOINT, 0x81, 0x11, 4, 0, 4]);
         };
 
+        let push_alt = |buf: &mut Vec<u8>, alt: u8, subslot: u8, bits: u8, mps: u16| {
+            push_alt_fmt(buf, alt, subslot, bits, mps, UAC2_FORMAT_PCM_BIT);
+        };
         push_alt(&mut cfg_body, 1, 3, 24, 384); // 24-bit packed
         push_alt(&mut cfg_body, 2, 4, 32, 512); // 32-bit
         push_alt(&mut cfg_body, 3, 2, 16, 256); // 16-bit
+        if with_dsd {
+            push_alt_fmt(&mut cfg_body, 4, 4, 32, 1024, UAC2_FORMAT_RAW_DATA_BIT); // native DSD (U32)
+        }
 
         let total = (9 + cfg_body.len()) as u16;
         let total_le = total.to_le_bytes();
@@ -1080,6 +1147,17 @@ pub(crate) mod tests {
         assert_eq!(fu.unit_id, 10);
         assert!(fu.master_mute);
         assert_eq!(fu.channel_volumes, vec![1, 2]);
+    }
+
+    #[test]
+    fn raw_data_alts_are_native_dsd_and_never_pcm() {
+        let parsed = parse_raw_descriptors(&sample_uac2_dsd_dac_descriptors(), None).unwrap();
+        assert_eq!(parsed.alt_settings.len(), 4);
+        assert_eq!(parsed.alt_settings.iter().filter(|a| a.is_pcm()).count(), 3);
+        let dsd = parsed.alt_settings.iter().find(|a| a.is_raw_dsd()).expect("DSD alt");
+        assert_eq!((dsd.alt_setting, dsd.subslot_bytes, dsd.channels), (4, 4, 2));
+        assert_eq!(dsd.frame_bytes(), 8);
+        assert_eq!(dsd.feedback_endpoint.unwrap().address, 0x81);
     }
 
     #[test]

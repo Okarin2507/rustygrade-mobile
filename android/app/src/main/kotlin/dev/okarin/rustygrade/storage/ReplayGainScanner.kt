@@ -86,6 +86,9 @@ class ReplayGainScanner(
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
+            // MediaCodec has no DSD decoder: a DSF / DFF track would only fail to decode.
+            val ext = track.filePath.substringAfterLast('/').substringAfterLast('.', "").lowercase()
+            if (ext == "dsf" || ext == "dff") return false
             if (track.playUri.startsWith("content://")) {
                 extractor.setDataSource(context, Uri.parse(track.playUri), null)
             } else {

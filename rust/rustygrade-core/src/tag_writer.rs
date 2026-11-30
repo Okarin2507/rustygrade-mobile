@@ -21,6 +21,8 @@ pub enum TagWriteError {
     NoTag,
     #[error("Cover image rejected: {0}")]
     BadCover(String),
+    #[error("DSD tags are read-only")]
+    ReadOnly,
 }
 
 /// Largest cover image embedded into a tag: bigger ones bloat every file and every scan of it.
@@ -50,6 +52,14 @@ impl TagWriter {
     /// file and renamed over it, so a failure (or a panic inside lofty, which is caught) leaves the
     /// original untouched.
     pub fn write(path: &Path, edit: &TagEdit) -> Result<(), TagWriteError> {
+        // DSF / DFF: lofty cannot write these containers (and must not guess them as something else).
+        if path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(crate::dsd_file::is_dsd_extension)
+        {
+            return Err(TagWriteError::ReadOnly);
+        }
         // Validate and read the cover first: nothing is copied if it is going to be refused.
         let cover = edit.cover_image.as_deref().map(load_cover).transpose()?;
 
@@ -303,6 +313,22 @@ mod tests {
         assert_eq!(fs::read_dir(&env.music).unwrap().count(), 1);
         // A missing file is an error too, not a panic.
         assert!(TagWriter::write(&env.music.join("nope.flac"), &TagEdit::default()).is_err());
+    }
+
+    #[test]
+    fn dsd_files_are_refused_untouched() {
+        let env = crate::testing::TestEnv::new("tag-dsd");
+        let tag = crate::dsd_file::fixtures::id3_tag("T", "A", None);
+        for name in ["a.dsf", "b.DFF"] {
+            let path = env.music.join(name);
+            let bytes = crate::dsd_file::fixtures::dsf(2_822_400, 2, 8, 4096, 1, Some(&tag));
+            fs::write(&path, &bytes).unwrap();
+            let err = TagWriter::write(&path, &TagEdit { title: Some("x".into()), ..Default::default() });
+            assert!(matches!(err, Err(TagWriteError::ReadOnly)), "{name}: {err:?}");
+            assert_eq!(err.unwrap_err().to_string(), "DSD tags are read-only");
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+        assert_eq!(fs::read_dir(&env.music).unwrap().count(), 2, "no temp copies");
     }
 
     #[test]

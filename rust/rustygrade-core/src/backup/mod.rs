@@ -1,6 +1,8 @@
 use thiserror::Error;
 
-use crate::settings::{KEY_SAF_TREES, KEY_USB_BIT_PERFECT, KEY_USE_MEDIA_STORE};
+use crate::settings::{
+    KEY_SAF_TREES, KEY_USB_BIT_PERFECT, KEY_USB_DSD_MODE, KEY_USB_KEEP_ALIVE, KEY_USB_WARMUP_MS, KEY_USE_MEDIA_STORE,
+};
 
 mod cover_names;
 mod export;
@@ -30,10 +32,13 @@ const MAX_SAVED_SOURCE_ROOTS: usize = 32;
 
 const PLAYLIST_COVER_PREFIX: &str = "native_pl_";
 /// Device-local settings keys: a backup from another device never overwrites them.
-pub const ANDROID_EXTRA_KEYS: [&str; 4] = [
+pub const ANDROID_EXTRA_KEYS: [&str; 7] = [
     KEY_SAF_TREES,
     KEY_USE_MEDIA_STORE,
     KEY_USB_BIT_PERFECT,
+    KEY_USB_DSD_MODE,
+    KEY_USB_WARMUP_MS,
+    KEY_USB_KEEP_ALIVE,
     KEY_BACKUP_SOURCE_ROOTS,
 ];
 

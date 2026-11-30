@@ -7,6 +7,7 @@
 mod audio_fx;
 mod backup_api;
 mod collections_api;
+mod dsd_api;
 mod dto;
 mod engine;
 mod error;
@@ -14,6 +15,7 @@ mod phase4_api;
 mod player;
 mod usb_audio;
 
+pub use dsd_api::*;
 pub use dto::*;
 pub use audio_fx::*;
 pub use backup_api::*;

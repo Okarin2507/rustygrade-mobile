@@ -24,6 +24,9 @@
   - Gapless playback for sequential album tracks plus configurable crossfade (`0–12 s`).
   - `ReplayGainAudioProcessor` (`Off`, `Track`, `Album`) with built-in EBU R128 / ITU-R BS.1770-4 loudness scanner and Android 9+ `DynamicsProcessing` 10-band equalizer with presets.
   - Userspace UAC1/UAC2 Direct USB DAC driver (`rust/rustygrade-usb` over `usbdevfs` isochronous transfers, Android 9+): bypasses Android AudioFlinger and the OS resampler completely to preserve native sample rate and bit depth; applies ReplayGain through the DAC's hardware Feature Unit when available while keeping PCM bit-perfect.
+    - DSD (`.dsf` / `.dff`, DSD64–DSD512): native DSD on DACs with UAC2 `RAW_DATA` alternate settings, DoP on request, otherwise decoded to PCM by a built-in multi-stage FIR decimator (also used for the phone speaker and Bluetooth).
+    - Start-of-track protection: warm-up silence and a muted DAC while it switches rate, silence (not a stopped bus) while waiting for audio, a 60 s hot standby on pause, and seeks that keep the stream running.
+    - Robust streaming: median-filtered asynchronous feedback, a host-controller queue limit that is learned instead of dropping audio, the highest thread priority Android allows, and an inaudible keep-alive track plus battery-optimization guidance against OEM background kills.
 - **Online Metadata & Artwork Fetchers:**
   - Multi-provider lyrics lookup (**LRCLIB**, **NetEase**, **KuGou**, **Lyrics.ovh**) with per-track picker, persistent cache, and batch missing-lyrics fetch.
   - Multi-provider cover art lookup (**iTunes**, **Deezer**, **MusicBrainz / Cover Art Archive**) in the tag editor, album menu, and batch missing-covers fetch.

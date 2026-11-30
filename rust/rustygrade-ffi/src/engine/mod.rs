@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use rustygrade_core::library::LibraryStore;
 use rustygrade_core::settings::{
-    KEY_SAF_TREES, KEY_USB_BIT_PERFECT, KEY_USE_MEDIA_STORE,
-    normalize_replay_gain, sanitize_eq_gains,
+    KEY_SAF_TREES, KEY_USB_BIT_PERFECT, KEY_USB_DSD_MODE, KEY_USB_KEEP_ALIVE, KEY_USB_WARMUP_MS, KEY_USE_MEDIA_STORE,
+    DEFAULT_USB_WARMUP_MS, MAX_USB_WARMUP_MS, normalize_replay_gain, normalize_usb_dsd_mode, sanitize_eq_gains,
 };
 use rustygrade_core::{
     Album, AppSettings, ArtistSummary, CollectionsStore, CoverPaths, FileOpener, LibrarySort,
@@ -458,6 +458,14 @@ impl RustygradeEngine {
             saf_trees,
             use_media_store,
             usb_bit_perfect: s.extra.get(KEY_USB_BIT_PERFECT).and_then(Value::as_bool).unwrap_or(false),
+            usb_dsd_mode: normalize_usb_dsd_mode(s.extra.get(KEY_USB_DSD_MODE).and_then(Value::as_str).unwrap_or("auto"))
+                .to_owned(),
+            usb_warmup_ms: s
+                .extra
+                .get(KEY_USB_WARMUP_MS)
+                .and_then(Value::as_i64)
+                .map_or(DEFAULT_USB_WARMUP_MS, |v| v.clamp(0, i64::from(MAX_USB_WARMUP_MS)) as i32),
+            usb_keep_alive: s.extra.get(KEY_USB_KEEP_ALIVE).and_then(Value::as_bool).unwrap_or(true),
             scan_on_startup: s.scan_on_startup,
             auto_replay_gain: s.auto_replay_gain,
             artwork_itunes: s.artwork_itunes,
@@ -497,6 +505,28 @@ impl RustygradeEngine {
     pub fn set_usb_bit_perfect(&self, enabled: bool) {
         self.update_settings(|s| {
             s.extra.insert(KEY_USB_BIT_PERFECT.to_owned(), Value::Bool(enabled));
+        });
+    }
+
+    /// `"auto"`, `"native"`, `"dop"` or `"pcm"`; anything else is stored as `"auto"`.
+    pub fn set_usb_dsd_mode(&self, mode: String) {
+        let mode = normalize_usb_dsd_mode(&mode).to_owned();
+        self.update_settings(|s| {
+            s.extra.insert(KEY_USB_DSD_MODE.to_owned(), Value::String(mode));
+        });
+    }
+
+    /// Clamped to `0..=2000` ms.
+    pub fn set_usb_warmup_ms(&self, ms: i32) {
+        let ms = ms.clamp(0, MAX_USB_WARMUP_MS);
+        self.update_settings(|s| {
+            s.extra.insert(KEY_USB_WARMUP_MS.to_owned(), Value::from(ms));
+        });
+    }
+
+    pub fn set_usb_keep_alive(&self, enabled: bool) {
+        self.update_settings(|s| {
+            s.extra.insert(KEY_USB_KEEP_ALIVE.to_owned(), Value::Bool(enabled));
         });
     }
 
@@ -559,6 +589,15 @@ impl RustygradeEngine {
         );
         s.extra.insert(KEY_USE_MEDIA_STORE.to_owned(), Value::Bool(settings.use_media_store));
         s.extra.insert(KEY_USB_BIT_PERFECT.to_owned(), Value::Bool(settings.usb_bit_perfect));
+        s.extra.insert(
+            KEY_USB_DSD_MODE.to_owned(),
+            Value::String(normalize_usb_dsd_mode(&settings.usb_dsd_mode).to_owned()),
+        );
+        s.extra.insert(
+            KEY_USB_WARMUP_MS.to_owned(),
+            Value::from(settings.usb_warmup_ms.clamp(0, MAX_USB_WARMUP_MS)),
+        );
+        s.extra.insert(KEY_USB_KEEP_ALIVE.to_owned(), Value::Bool(settings.usb_keep_alive));
         s.save();
     }
 }

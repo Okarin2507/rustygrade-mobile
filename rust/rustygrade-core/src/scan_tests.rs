@@ -396,3 +396,54 @@ fn resync_covers_clears_cache_and_reextracts_without_pruning() {
     assert_eq!(res.covers, 1);
     assert!(std::path::Path::new(&old_cover).is_file());
 }
+
+#[test]
+fn dsd_files_scan_with_id3_tags_diin_text_and_embedded_cover() {
+    use crate::dsd_file::fixtures::{dff, dsf, id3_tag_with_cover};
+    let env = TestEnv::new("dsd-scan");
+    let png_path = env.root.join("cover.png");
+    crate::testing::write_png(&png_path, [200, 100, 50]);
+    let png = fs::read(&png_path).unwrap();
+
+    // DSD64 stereo, exactly 1 s, with ID3 title / artist / album and an APIC cover.
+    let tag = id3_tag_with_cover("Dsf Song", "Dsd Artist", Some("Dsd Album"), Some(&png));
+    let samples = 2_822_400u64;
+    let groups = samples.div_ceil(4096 * 8);
+    let bytes = dsf(2_822_400, 2, samples, 4096, groups, Some(&tag));
+    let dsf_path = env.music.join("Dsd Album/01.DSF");
+    fs::create_dir_all(dsf_path.parent().unwrap()).unwrap();
+    fs::write(&dsf_path, bytes).unwrap();
+    // DSD128 DFF, no ID3: title / artist come from DIIN.
+    let dff_path = env.music.join("Other/02.dff");
+    fs::create_dir_all(dff_path.parent().unwrap()).unwrap();
+    fs::write(&dff_path, dff(5_644_800, 2, b"DSD ", 4000, None, Some(("Dff Song", "Dff Artist")))).unwrap();
+    // A DST-compressed DFF is not a track.
+    fs::write(env.music.join("Other/03.dff"), dff(2_822_400, 2, b"DST ", 100, None, None)).unwrap();
+
+    let res = Scanner::scan(std::slice::from_ref(&env.music), quick(), None, None).unwrap();
+    assert_eq!(res.added_tracks, 2, "{res:?}");
+    assert_eq!(res.covers, 1, "APIC read from the DSF's ID3 tag");
+
+    let albums = LibraryStore::load().unwrap();
+    let album = albums.iter().find(|a| a.name == "Dsd Album").expect("DSF album");
+    let t = &album.tracks[0];
+    assert_eq!((t.title.as_str(), t.artist.as_str()), ("Dsf Song", "Dsd Artist"));
+    assert_eq!(t.codec, "DSD64");
+    assert_eq!((t.sample_rate, t.bits_per_sample, t.channels), (2_822_400, 1, 2));
+    assert!((t.duration - 1.0).abs() < 1e-9, "{}", t.duration);
+    assert!(album.cover_full_path.as_deref().is_some_and(|p| p.is_file()));
+
+    let t = albums
+        .iter()
+        .flat_map(|a| &a.tracks)
+        .find(|t| t.file_path.ends_with("02.dff"))
+        .expect("DFF track");
+    assert_eq!((t.title.as_str(), t.artist.as_str()), ("Dff Song", "Dff Artist"));
+    assert_eq!(t.codec, "DSD128");
+    assert_eq!((t.sample_rate, t.bits_per_sample, t.channels), (5_644_800, 1, 2));
+    assert!((t.duration - 4000.0 / 2.0 * 8.0 / 5_644_800.0).abs() < 1e-12);
+
+    // Unchanged DSD files are not re-parsed.
+    let again = Scanner::scan(std::slice::from_ref(&env.music), quick(), None, None).unwrap();
+    assert!(!again.changed(), "{again:?}");
+}

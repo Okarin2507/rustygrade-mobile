@@ -17,6 +17,7 @@ import androidx.media3.session.MediaSession
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
+import dev.okarin.rustygrade.media.dsd.Dsd
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -70,6 +71,12 @@ class PlaybackCoordinator(
     @Volatile
     private var inFlightUsbVolume: Float? = null
     private val pendingUsbReplayGainDb = AtomicReference<Float?>(null)
+
+    /**
+     * Inaudible AudioTrack heartbeat while Direct USB plays: AudioFlinger otherwise sees no audio
+     * at all, and aggressive OEM power managers freeze or kill the "silent" background player.
+     */
+    private val keepAlive = UsbKeepAlive(context)
 
     /** The player that is heard. After a crossfade the two players swap roles. */
     private var primary: PlayerHandle = initial
@@ -160,6 +167,13 @@ class PlaybackCoordinator(
         PlaybackHub.setUsb(if (fx?.usbBitPerfect == true) UsbStatus.NoDevice else UsbStatus.Off)
         onStateChanged?.invoke()
         applyNonUsbFx()
+        updateKeepAlive()
+    }
+
+    /** Runs [keepAlive] exactly while a Direct USB player is audibly playing (and it is enabled). */
+    private fun updateKeepAlive() {
+        val want = !released && fx?.usbKeepAlive != false && primary.usbDirect && primary.exo.isPlaying
+        if (want) keepAlive.start() else keepAlive.stop()
     }
 
     fun start() {
@@ -178,6 +192,7 @@ class PlaybackCoordinator(
 
     fun release() {
         released = true
+        keepAlive.stop()
         routes.stop()
         main.removeCallbacksAndMessages(null)
         saveSession(force = true) // queued before the service shuts the executor down
@@ -350,8 +365,17 @@ class PlaybackCoordinator(
         }
         fx = settings
         lastUsbRate = null
+        val dsdMode = UsbDsdMode.parse(settings.usbDsdMode)
+        val dsdModeChanged = usb.dsdMode != dsdMode
+        usb.dsdMode = dsdMode
+        usb.setWarmupMs(settings.usbWarmupMs)
         applyFxSettings() // also tells Rust the crossfade length / direct output, once it changed
         updateFadeWatch()
+        updateKeepAlive()
+        // A DSD track picks its renderer (untouched DSD vs decoded PCM) when it is prepared.
+        if (dsdModeChanged && primary.usbDirect && Dsd.isDsdRate(state?.current?.sampleRate ?: 0)) {
+            main.post { if (!released && primary.usbDirect) rebuildPrimary(usbDirect = true) }
+        }
     }
 
     // ---- restore & external controllers -------------------------------------------------------
@@ -462,6 +486,7 @@ class PlaybackCoordinator(
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         PlaybackHub.setPlaying(isPlaying)
+        updateKeepAlive()
         main.removeCallbacks(ticker)
         if (isPlaying) {
             failures = 0
@@ -920,7 +945,11 @@ class PlaybackCoordinator(
 
         // A session sync() must drop (stale device, unsupported rate) closes through the player:
         // the USB player is released before the session, as above. Synchronous, not posted.
-        val status = usb.sync(enabled = fx.usbBitPerfect, trackSampleRate = rate) { reconnectKernel ->
+        val status = usb.sync(
+            enabled = fx.usbBitPerfect,
+            trackSampleRate = rate,
+            trackChannels = track?.channels?.takeIf { it > 0 } ?: 2,
+        ) { reconnectKernel ->
             if (primary.usbDirect) {
                 rebuildPrimary(usbDirect = false, closeUsbFirst = true, reconnectKernel = reconnectKernel)
             } else {
@@ -985,6 +1014,7 @@ class PlaybackCoordinator(
             driverProvider = { usb.activeDriver() },
             sourceBitsProvider = { currentTrackBits },
             powerStateProvider = ::describePowerState,
+            dsdRoute = { rate, channels -> usb.dsdRoute(rate, channels) },
             onStreamConfigured = { spec ->
                 val updated = usb.onStreamConfigured(spec)
                 if (updated != null) {
@@ -1074,11 +1104,17 @@ class PlaybackCoordinator(
             applyReplayGain(state?.current)
             PlaybackHub.setPlaying(fresh.exo.isPlaying)
             updateFadeWatch()
+            updateKeepAlive()
             return
         }
 
         val sink = if (usbDirect) createUsbDirectSink() else null
-        val fresh = factory.create(handlesAudioFocus = false, usbDirectSink = sink)
+        val fresh = factory.create(
+            handlesAudioFocus = false,
+            usbDirectSink = sink,
+            // DSD the DAC cannot take as DSD is decoded to a PCM rate it runs natively.
+            dsdPcmRate = { rate, channels -> (usb.dsdRoute(rate, channels) as? UsbDsdRoute.Pcm)?.rate ?: 0 },
+        )
         currentUsbSink = sink
         fresh.exo.repeatMode = old.exo.repeatMode
         fresh.exo.volume = if (usbDirect) 1f else old.exo.volume
@@ -1094,6 +1130,7 @@ class PlaybackCoordinator(
         old.exo.release()
         PlaybackHub.setPlaying(fresh.exo.isPlaying)
         updateFadeWatch()
+        updateKeepAlive()
     }
 
     /**

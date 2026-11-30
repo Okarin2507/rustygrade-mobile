@@ -672,7 +672,7 @@ dependencies = [
 
 [[package]]
 name = "rustygrade-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "fast_image_resize",
  "image",
@@ -688,7 +688,7 @@ dependencies = [
 
 [[package]]
 name = "rustygrade-ffi"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "rustygrade-core",
  "rustygrade-usb",
@@ -699,7 +699,7 @@ dependencies = [
 
 [[package]]
 name = "rustygrade-usb"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "libc",
  "thiserror",
@@ -951,7 +951,7 @@ dependencies = [
 
 [[package]]
 name = "uniffi-bindgen"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "uniffi",
 ]

@@ -17,7 +17,9 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import java.util.concurrent.ConcurrentHashMap
+import dev.okarin.rustygrade.media.dsd.Dsd
 import uniffi.rustygrade_ffi.UsbAudioDriver
+import uniffi.rustygrade_ffi.UsbDsdTransport
 import uniffi.rustygrade_ffi.UsbCapabilitiesDto
 import uniffi.rustygrade_ffi.UsbHardwareVolumeDto
 import uniffi.rustygrade_ffi.UsbStreamSpecDto
@@ -55,6 +57,9 @@ sealed interface UsbStatus {
         val syncMode: String,
         val hasFeedback: Boolean,
         val supportedRates: List<Int>,
+        /** DSD rate when the stream carries untouched DSD ([dsdTransport] says how), else 0. */
+        val dsdRate: Int = 0,
+        val dsdTransport: UsbDsdTransport? = null,
     ) : UsbStatus
 
     /**
@@ -134,10 +139,28 @@ class UsbDacController(private val context: Context) {
     ) {
         /** Rates the DAC's ranges were checked against; the answer never changes for a session. */
         val rateSupport = ConcurrentHashMap<Int, Boolean>()
+
+        /** `(dsdRate, channels, transport)` checked against the DAC; fixed for a session. */
+        val dsdSupport = ConcurrentHashMap<Triple<Int, Int, UsbDsdTransport>, Boolean>()
     }
 
     private val lock = Any()
     private var session: OpenSession? = null
+
+    /** How DSD tracks reach the DAC (from settings). Read on the audio thread. */
+    @Volatile
+    var dsdMode: UsbDsdMode = UsbDsdMode.AUTO
+
+    /** Warm-up silence before a new stream's first audio (ms); applied to every session. */
+    @Volatile
+    private var warmupMs: Int = DEFAULT_WARMUP_MS
+
+    /** Sets the warm-up for the open session and every later one. */
+    fun setWarmupMs(ms: Int) {
+        warmupMs = ms.coerceAtLeast(0)
+        val driver = synchronized(lock) { session?.driver } ?: return
+        runCatching { driver.setWarmupMs(warmupMs.toUInt()) }
+    }
     private var lastStreamSpec: UsbStreamSpecDto? = null
     private var permissionRequestedForDeviceId: Int = -1
     private var receiverRegistered = false
@@ -270,6 +293,7 @@ class UsbDacController(private val context: Context) {
     fun sync(
         enabled: Boolean,
         trackSampleRate: Int,
+        trackChannels: Int = 2,
         autoRequestPermission: Boolean = true,
         close: (reconnectKernel: Boolean) -> Unit = { closeSession(it) },
     ): UsbStatus {
@@ -321,14 +345,26 @@ class UsbDacController(private val context: Context) {
         // If we know the track's sample rate and this DAC hardware genuinely cannot run at it,
         // hand the DAC back to Android so playback can fall back cleanly without resampling inside
         // our USB driver.
-        if (trackSampleRate > 0 && !supportsRate(active, trackSampleRate)) {
+        if (Dsd.isDsdRate(trackSampleRate)) {
+            // DSD plays natively, as DoP or decoded to a PCM rate the DAC runs (see dsdRoute).
+            if (dsdRoute(active, trackSampleRate, trackChannels.coerceAtLeast(1)) == null) {
+                Log.w(TAG, "$name cannot play ${Dsd.label(trackSampleRate)} in any form (rates: $supportedRates)")
+                close(true)
+                return UsbStatus.UnsupportedRate(name, trackSampleRate, supportedRates)
+            }
+        } else if (trackSampleRate > 0 && !supportsRate(active, trackSampleRate)) {
             Log.w(TAG, "$name does not support $trackSampleRate Hz natively (supported: $supportedRates)")
             close(true)
             return UsbStatus.UnsupportedRate(name, trackSampleRate, supportedRates)
         }
 
         val spec = synchronized(lock) { lastStreamSpec }
-        return if (spec != null && (trackSampleRate <= 0 || spec.sampleRate.toInt() == trackSampleRate)) {
+        val specMatches = spec != null && (
+            trackSampleRate <= 0 ||
+                spec.sampleRate.toInt() == trackSampleRate ||
+                spec.dsdRate.toInt() == trackSampleRate
+            )
+        return if (spec != null && specMatches) {
             statusFromSpec(active, spec)
         } else {
             UsbStatus.Ready(name, caps.uacVersion, supportedRates, supportedBits)
@@ -371,6 +407,27 @@ class UsbDacController(private val context: Context) {
             }
         }
     }
+
+    /**
+     * How a DSD track of [dsdRate] / [channels] reaches the open DAC under [dsdMode] (null when no
+     * session is open or nothing can play it). Cached per session: answering never waits on an EP0
+     * transfer after the first ask, so the audio thread may call it.
+     */
+    fun dsdRoute(dsdRate: Int, channels: Int): UsbDsdRoute? {
+        val s = synchronized(lock) { session?.takeIf { !it.driver.isDisconnected() } } ?: return null
+        return dsdRoute(s, dsdRate, channels)
+    }
+
+    private fun dsdRoute(s: OpenSession, dsdRate: Int, channels: Int): UsbDsdRoute? =
+        UsbDsdRouting.route(dsdMode, dsdRate, channels, s.capabilities.supportedRates.map { it.toInt() }) { transport ->
+            s.dsdSupport.getOrPut(Triple(dsdRate, channels, transport)) {
+                try {
+                    s.driver.supportsDsd(dsdRate.toUInt(), channels.toUByte(), transport)
+                } catch (_: Exception) {
+                    false
+                }
+            }
+        }
 
     /** Hardware rates of the open DAC from its cached capabilities (empty when none is open). */
     fun supportedRates(): List<Int> = synchronized(lock) {
@@ -528,11 +585,12 @@ class UsbDacController(private val context: Context) {
         }
 
         val caps = driver.capabilities()
+        runCatching { driver.setWarmupMs(warmupMs.toUInt()) }
         Log.i(
             TAG,
             "Opened $name (${caps.uacVersion}/${caps.usbSpeed}): rates=${caps.supportedRates} " +
                 "bits=${caps.supportedBitDepths.map { it.toInt() and 0xFF }} asyncFb=${caps.hasAsyncFeedback} " +
-                "hwVol=${caps.hardwareVolume != null}",
+                "hwVol=${caps.hardwareVolume != null} nativeDsd=${caps.nativeDsd} warmup=${warmupMs}ms",
         )
         val opened = OpenSession(dac, name, conn, claimed, driver, caps)
         synchronized(lock) {
@@ -573,6 +631,8 @@ class UsbDacController(private val context: Context) {
             syncMode = spec.syncMode,
             hasFeedback = spec.hasFeedback,
             supportedRates = s.capabilities.supportedRates.map { it.toInt() },
+            dsdRate = spec.dsdRate.toInt(),
+            dsdTransport = spec.dsdTransport,
         )
 
     private fun requestPermission(device: UsbDevice) {
@@ -637,5 +697,8 @@ class UsbDacController(private val context: Context) {
         private const val ATTACH_SETTLE_MS = 1_200L
         /** How long after our own claim/release a USB output change counts as ours. */
         private const val OWN_ROUTE_CHANGE_MS = 5_000L
+
+        /** Matches the Rust settings default (`DEFAULT_USB_WARMUP_MS`). */
+        const val DEFAULT_WARMUP_MS = 300
     }
 }

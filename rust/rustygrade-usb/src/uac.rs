@@ -665,7 +665,7 @@ pub fn set_hardware_volume_raw(
     Ok(())
 }
 
-fn set_feature_mute(
+pub(crate) fn set_feature_mute(
     fd: RawFd,
     ac_if: u8,
     ver: UacVersion,
@@ -675,13 +675,20 @@ fn set_feature_mute(
     let w_index = (u16::from(fu.unit_id) << 8) | u16::from(ac_if);
     let req = if ver == UacVersion::Uac2 { UAC2_CUR } else { UAC1_SET_CUR };
     let val = u8::from(muted);
+    let mut result = Ok(());
     if fu.master_mute {
         let mut buf = [val];
-        let _ = usbfs::control_transfer(fd, REQ_CLASS_IF_OUT, req, FU_MUTE_CONTROL, w_index, &mut buf, CTRL_TIMEOUT_MS);
+        if let Err(e) = usbfs::control_transfer(fd, REQ_CLASS_IF_OUT, req, FU_MUTE_CONTROL, w_index, &mut buf, CTRL_TIMEOUT_MS) {
+            result = Err(UsbAudioError::ControlFailed(format!("FU mute master: {e}")));
+        }
     }
-    for &ch in &fu.channel_mutes {
+    for (i, &ch) in fu.channel_mutes.iter().enumerate() {
+        if i > 0 || fu.master_mute {
+            // USB-to-I2C bridge DACs drop a control write that follows the previous one too fast.
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
         let mut buf = [val];
-        let _ = usbfs::control_transfer(
+        if let Err(e) = usbfs::control_transfer(
             fd,
             REQ_CLASS_IF_OUT,
             req,
@@ -689,9 +696,62 @@ fn set_feature_mute(
             w_index,
             &mut buf,
             CTRL_TIMEOUT_MS,
-        );
+        ) {
+            result = Err(UsbAudioError::ControlFailed(format!("FU mute ch{ch}: {e}")));
+        }
     }
-    Ok(())
+    result
+}
+
+/// Reads back a Feature Unit mute control (`cn` 0 = master). `None` when the DAC does not answer.
+fn get_feature_mute(fd: RawFd, ac_if: u8, ver: UacVersion, fu: &FeatureUnit, cn: u8) -> Option<bool> {
+    let w_index = (u16::from(fu.unit_id) << 8) | u16::from(ac_if);
+    let req = if ver == UacVersion::Uac2 { UAC2_CUR } else { UAC1_GET_CUR };
+    let mut buf = [0u8];
+    match usbfs::control_transfer(fd, REQ_CLASS_IF_IN, req, FU_MUTE_CONTROL | u16::from(cn), w_index, &mut buf, CTRL_TIMEOUT_MS) {
+        Ok(1) => Some(buf[0] != 0),
+        _ => None,
+    }
+}
+
+/// [`set_feature_mute`], then reads the state back and retries once when a control did not take
+/// (a DAC left muted by a dropped write would be silent until replugged). Gives up at the first
+/// failed transfer, so an unresponsive DAC costs at most one round of timeouts. Returns whether
+/// every readable control ended in the requested state.
+pub(crate) fn set_feature_mute_verified(
+    fd: RawFd,
+    ac_if: u8,
+    ver: UacVersion,
+    fu: &FeatureUnit,
+    muted: bool,
+) -> bool {
+    let controls: Vec<u8> = fu
+        .master_mute
+        .then_some(0)
+        .into_iter()
+        .chain(fu.channel_mutes.iter().copied())
+        .collect();
+    for attempt in 0..2 {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        if set_feature_mute(fd, ac_if, ver, fu, muted).is_err() {
+            return false;
+        }
+        let mut ok = true;
+        for &cn in &controls {
+            match get_feature_mute(fd, ac_if, ver, fu, cn) {
+                Some(m) if m != muted => ok = false,
+                // Unreadable: trust the write (and spend no more timeouts on reads).
+                None => break,
+                Some(_) => {}
+            }
+        }
+        if ok {
+            return true;
+        }
+    }
+    false
 }
 
 #[cfg(test)]

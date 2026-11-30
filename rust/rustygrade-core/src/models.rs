@@ -99,6 +99,11 @@ pub struct Track {
     pub cover_full_path: Option<PathBuf>,
 }
 
+/// `2.8MHZ` for a DSD bit rate (at least 1 MHz), `None` for PCM rates.
+fn dsd_rate_label(sample_rate: i32) -> Option<String> {
+    (sample_rate >= 1_000_000).then(|| format!("{:.1}MHZ", f64::from(sample_rate) / 1_000_000.0))
+}
+
 impl Track {
     pub fn short_codec(&self) -> String {
         let raw = if self.codec.is_empty() {
@@ -122,6 +127,10 @@ impl Track {
 
     /// [`Self::quality_label`] for a caller that already computed [`Self::short_codec`].
     pub fn quality_label_with_codec(&self, short_codec: &str) -> String {
+        if let Some(rate) = dsd_rate_label(self.sample_rate) {
+            // `DSD64 / 2.8MHZ`: a 1-bit depth says nothing useful.
+            return format!("{short_codec} / {rate}");
+        }
         let mut label = short_codec.to_owned();
         if self.bits_per_sample > 0 {
             label.push_str(&format!(" / {}BIT", self.bits_per_sample));
@@ -146,6 +155,10 @@ impl Track {
         let first_codec = first.short_codec();
         let mixed = tracks.iter().skip(1).any(|t| t.short_codec() != first_codec);
         let mut parts = vec![if mixed { "MIXED".to_owned() } else { first_codec }];
+        if let Some(rate) = dsd_rate_label(first.sample_rate) {
+            parts.push(rate);
+            return Some(parts.join(" / "));
+        }
         if first.bits_per_sample > 0 {
             parts.push(format!("{}BIT", first.bits_per_sample));
         }
@@ -215,6 +228,19 @@ mod tests {
             cover_thumb_path: None,
             cover_full_path: None,
         }
+    }
+
+    #[test]
+    fn dsd_quality_labels_show_the_dsd_rate_not_one_bit() {
+        let mut t = codec_track("DSD64", "/a.dsf");
+        t.sample_rate = 2_822_400;
+        t.bits_per_sample = 1;
+        assert_eq!(t.quality_label(), "DSD64 / 2.8MHZ");
+        assert_eq!(Track::album_quality_label(&[t]).as_deref(), Some("DSD64 / 2.8MHZ"));
+        let mut pcm = codec_track("FLAC", "/a.flac");
+        pcm.sample_rate = 96_000;
+        pcm.bits_per_sample = 24;
+        assert_eq!(pcm.quality_label(), "FLAC / 24BIT / 96KHZ");
     }
 
     #[test]

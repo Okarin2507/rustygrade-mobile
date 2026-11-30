@@ -79,6 +79,24 @@ pub const LIBRARY_SORT_KEYS: [&str; 10] = [
 pub const KEY_SAF_TREES: &str = "AndroidSafTrees";
 pub const KEY_USE_MEDIA_STORE: &str = "AndroidUseMediaStore";
 pub const KEY_USB_BIT_PERFECT: &str = "AndroidUsbBitPerfect";
+/// How DSD reaches a Direct USB DAC: `"auto"` (native, else PCM), `"native"`, `"dop"` or `"pcm"`.
+pub const KEY_USB_DSD_MODE: &str = "AndroidUsbDsdMode";
+/// Silence (ms) sent before a new USB stream's first audio so the DAC locks and unmutes.
+pub const KEY_USB_WARMUP_MS: &str = "AndroidUsbWarmupMs";
+/// Inaudible AudioTrack heartbeat that keeps OEM power managers from killing Direct USB playback.
+pub const KEY_USB_KEEP_ALIVE: &str = "AndroidUsbKeepAlive";
+pub const DEFAULT_USB_WARMUP_MS: i32 = 300;
+pub const MAX_USB_WARMUP_MS: i32 = 2000;
+
+/// `"auto"`, `"native"`, `"dop"` or `"pcm"`; anything else is `"auto"`.
+pub fn normalize_usb_dsd_mode(mode: &str) -> &'static str {
+    match mode.trim().to_ascii_lowercase().as_str() {
+        "native" => "native",
+        "dop" => "dop",
+        "pcm" => "pcm",
+        _ => "auto",
+    }
+}
 
 /// Equalizer gains are decibels in `-12..=12`; a non-finite value (which serializes as `null` and
 /// breaks the next strict parse) becomes 0 dB.

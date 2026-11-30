@@ -49,7 +49,34 @@ object MediaStoreSource {
         } catch (_: Exception) {
             return null
         }
-        return Result(files, volumeRoots(context))
+        val merged = (files + queryDsdFiles(context)).distinct()
+        return Result(merged, volumeRoots(context))
+    }
+
+    /**
+     * DSF / DFF files: MediaStore often does not classify them as audio (unknown MIME type), so they
+     * are looked up by name in the generic files table. Best effort: a failure yields nothing.
+     */
+    private fun queryDsdFiles(context: Context): List<String> {
+        val dsd = ArrayList<String>()
+        try {
+            context.contentResolver.query(
+                MediaStore.Files.getContentUri("external"),
+                arrayOf(MediaStore.Files.FileColumns.DATA),
+                "LOWER(${MediaStore.Files.FileColumns.DATA}) LIKE ? OR " +
+                    "LOWER(${MediaStore.Files.FileColumns.DATA}) LIKE ?",
+                arrayOf("%.dsf", "%.dff"),
+                null,
+            )?.use { cursor ->
+                val col = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATA)
+                while (cursor.moveToNext()) {
+                    cursor.getString(col)?.takeIf { it.isNotEmpty() }?.let(dsd::add)
+                }
+            }
+        } catch (_: Exception) {
+            // Some devices restrict the files table: the regular audio query still stands.
+        }
+        return dsd
     }
 
     private fun volumeRoots(context: Context): List<String> =

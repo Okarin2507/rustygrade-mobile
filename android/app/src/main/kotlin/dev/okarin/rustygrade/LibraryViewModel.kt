@@ -611,6 +611,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setUsbBitPerfect(enabled: Boolean) = changeAudio { engine.setUsbBitPerfect(enabled) }
 
+    fun setUsbDsdMode(mode: String) = changeAudio { engine.setUsbDsdMode(mode) }
+
+    fun setUsbWarmupMs(ms: Int) = changeAudio { engine.setUsbWarmupMs(ms) }
+
+    fun setUsbKeepAlive(enabled: Boolean) = changeAudio { engine.setUsbKeepAlive(enabled) }
+
     private fun changeAudio(write: () -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             try {

@@ -11,6 +11,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
 import java.nio.ByteBuffer
+import dev.okarin.rustygrade.media.dsd.Dsd
 import uniffi.rustygrade_ffi.UsbAudioDriver
 import uniffi.rustygrade_ffi.UsbDriverException
 import uniffi.rustygrade_ffi.UsbPcmEncoding
@@ -23,6 +24,8 @@ import uniffi.rustygrade_ffi.UsbStreamSpecDto
  * resampler completely.
  *
  * - Accepts 16-bit, 24-bit, 32-bit integer PCM and 32-bit float PCM directly.
+ * - Accepts DSD ([Dsd.MIME], through Media3's codec bypass) when [dsdRoute] sends it natively or
+ *   as DoP; otherwise it reports DSD unsupported so the DSD -> PCM renderer decodes it instead.
  * - Reconfigures the DAC hardware clock on sample-rate changes without rebuilding ExoPlayer.
  * - Keeps gapless same-rate transitions unbroken.
  * - Never applies software volume scaling (bit-perfect PCM intact).
@@ -37,6 +40,8 @@ class UsbDirectAudioSink(
     private val onStreamError: (Throwable) -> Unit,
     /** Short description of the device power state for dropout logs, e.g. `screen=off saver=on`. */
     private val powerStateProvider: () -> String = { "" },
+    /** How a DSD track (rate, channels) reaches the DAC; null when it cannot. */
+    private val dsdRoute: (dsdRate: Int, channels: Int) -> UsbDsdRoute? = { _, _ -> null },
 ) : AudioSink {
 
     private var listener: AudioSink.Listener? = null
@@ -72,6 +77,19 @@ class UsbDirectAudioSink(
         getFormatSupport(format) != AudioSink.SINK_FORMAT_UNSUPPORTED
 
     override fun getFormatSupport(format: Format): Int {
+        if (Dsd.isDsd(format)) {
+            val route = if (format.sampleRate > 0 && format.channelCount > 0) {
+                dsdRoute(format.sampleRate, format.channelCount)
+            } else {
+                null
+            }
+            val live = withDriver { !it.isDisconnected() } == true
+            return if (live && route?.transport != null) {
+                AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY
+            } else {
+                AudioSink.SINK_FORMAT_UNSUPPORTED
+            }
+        }
         if (format.sampleMimeType != MimeTypes.AUDIO_RAW) {
             return AudioSink.SINK_FORMAT_UNSUPPORTED
         }
@@ -100,8 +118,13 @@ class UsbDirectAudioSink(
     }
 
     private fun configureInternal(inputFormat: Format) {
-        val encoding = toUsbPcmEncoding(inputFormat.pcmEncoding)
-            ?: throw AudioSink.ConfigurationException("Unsupported PCM encoding ${inputFormat.pcmEncoding}", inputFormat)
+        val isDsd = Dsd.isDsd(inputFormat)
+        val encoding = if (isDsd) {
+            null
+        } else {
+            toUsbPcmEncoding(inputFormat.pcmEncoding)
+                ?: throw AudioSink.ConfigurationException("Unsupported PCM encoding ${inputFormat.pcmEncoding}", inputFormat)
+        }
         val sampleRate = inputFormat.sampleRate
         val channels = inputFormat.channelCount
         if (sampleRate <= 0 || channels <= 0) {
@@ -117,15 +140,25 @@ class UsbDirectAudioSink(
             throw AudioSink.ConfigurationException(UsbStreamFailure(e), inputFormat)
         }
 
-        val sourceBits = resolveSourceBits(inputFormat.pcmEncoding, sourceBitsProvider())
         startedDriver = null // a reconfigured stream may come back without its thread
         val spec = try {
-            driver.configure(
-                sampleRate = sampleRate.toUInt(),
-                channels = channels.toUByte(),
-                pcmEncoding = encoding,
-                sourceBits = sourceBits.toUByte(),
-            )
+            if (encoding == null) {
+                val transport = dsdRoute(sampleRate, channels)?.transport
+                    ?: throw IllegalStateException("${Dsd.label(sampleRate)} can no longer be sent as DSD")
+                driver.configureDsd(
+                    dsdRate = sampleRate.toUInt(),
+                    channels = channels.toUByte(),
+                    transport = transport,
+                )
+            } else {
+                val sourceBits = resolveSourceBits(inputFormat.pcmEncoding, sourceBitsProvider())
+                driver.configure(
+                    sampleRate = sampleRate.toUInt(),
+                    channels = channels.toUByte(),
+                    pcmEncoding = encoding,
+                    sourceBits = sourceBits.toUByte(),
+                )
+            }
         } catch (e: Exception) {
             // UsbDriverException, or IllegalStateException when the session was closed under us.
             onStreamError(e)
@@ -143,9 +176,10 @@ class UsbDirectAudioSink(
             lastReportedPositionUs = 0L
         }
 
+        val what = spec.dsdTransport?.let { "${Dsd.label(spec.dsdRate.toInt())} $it, wire " } ?: ""
         Log.i(
             TAG,
-            "Configured USB DAC bit-perfect: ${spec.uacVersion} ${spec.sampleRate} Hz " +
+            "Configured USB DAC bit-perfect: ${spec.uacVersion} $what${spec.sampleRate} Hz " +
                 "${spec.bitResolution}-bit (${spec.subslotBytes}B/slot) ${spec.channels}ch " +
                 "${spec.syncMode} fb=${spec.hasFeedback}",
         )
@@ -254,16 +288,19 @@ class UsbDirectAudioSink(
         if (health.priorityElevated == false && base?.priorityElevated != false) {
             Log.w(TAG, "USB iso thread could not raise its priority; dropouts are more likely")
         }
+        if (health.feedbackLocked == true && base?.feedbackLocked != true) {
+            Log.i(TAG, "USB feedback locked: DAC clock ${health.clockDriftPpm} ppm from nominal")
+        }
         if (newGaps == 0uL && newUnderruns == 0uL && newSubmitFailures == 0uL) return
 
         Log.w(
             TAG,
             "USB dropout: $newGaps bus gap(s) [iso thread scheduled late], " +
                 "$newUnderruns ring underrun(s) [decoder behind], " +
-                "$newSubmitFailures rejected URB submit(s) [host controller] | ${powerStateProvider()} | " +
+                "$newSubmitFailures rejected URB submit(s) [host controller, audio kept] | ${powerStateProvider()} | " +
                 "queue=${health.queueDepthUs.toMs()}ms " +
                 "streamWorst(minHeadroom=${health.minHeadroomUs?.toMs()?.let { "${it}ms" } ?: "n/a"}, " +
-                "maxWake=${health.maxWakeIntervalUs.toMs()}ms) prio=${health.priorityElevated ?: "n/a"} " +
+                "maxWake=${health.maxWakeIntervalUs.toMs()}ms) prio=${health.priorityElevated ?: "n/a"}(nice=${health.nice}${if (health.realtime) ",fifo" else ""}) " +
                 "totals(gaps=${health.busGaps}, underruns=${health.ringUnderruns}, " +
                 "submitFailures=${health.submitFailures})",
         )

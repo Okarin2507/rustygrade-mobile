@@ -46,7 +46,19 @@ pub struct IsoPacer {
     out_interval_shift: u32,
     /// Bus speed (Full-Speed = 10.14 3-byte feedback; High-Speed = 16.16 4-byte feedback).
     speed: UsbSpeed,
+    /// Last accepted feedback values (ring), for median-of-5 spike rejection.
+    recent: [u32; FB_MEDIAN_LEN],
+    recent_len: usize,
+    recent_next: usize,
 }
+
+/// Feedback values kept for the median filter.
+const FB_MEDIAN_LEN: usize = 5;
+/// Once locked, each accepted report moves the rate 1/8 of the way: a time constant of ~8
+/// feedback packets, fast enough for the DAC's own FIFO control loop.
+const FB_EMA_SHIFT: u32 = 3;
+/// A report further than nominal/500 (0.2%) from the recent median is a spike and ignored.
+const FB_OUTLIER_DIV: i64 = 500;
 
 impl IsoPacer {
     pub fn new(
@@ -70,7 +82,21 @@ impl IsoPacer {
             max_frames_per_packet: max_frames,
             out_interval_shift: u32::from(out_b_interval.saturating_sub(1).min(7)),
             speed,
+            recent: [0; FB_MEDIAN_LEN],
+            recent_len: 0,
+            recent_next: 0,
         }
+    }
+
+    /// True once enough valid feedback arrived to run on the DAC's measured clock.
+    pub fn feedback_locked(&self) -> bool {
+        self.recent_len == FB_MEDIAN_LEN
+    }
+
+    /// Current pacing rate relative to nominal, in parts per million.
+    pub fn drift_ppm(&self) -> i32 {
+        let nom = i64::from(self.nominal_fp16.max(1));
+        (((i64::from(self.current_fp16) - nom) * 1_000_000) / nom) as i32
     }
 
     #[cfg(test)]
@@ -101,8 +127,30 @@ impl IsoPacer {
         let Some(candidate) = self.decode_feedback(data) else {
             return false;
         };
-        // Smooth 50/50 IIR update to filter single-packet jitter while tracking crystal drift fast.
-        self.current_fp16 = ((u64::from(self.current_fp16) + u64::from(candidate)) / 2) as u32;
+        self.recent[self.recent_next] = candidate;
+        self.recent_next = (self.recent_next + 1) % FB_MEDIAN_LEN;
+        self.recent_len = (self.recent_len + 1).min(FB_MEDIAN_LEN);
+        let mut window = self.recent;
+        let window = &mut window[..self.recent_len];
+        window.sort_unstable();
+        let median = window[window.len() / 2];
+        if self.feedback_locked() {
+            // The median only rejects outliers: averaging the raw reports keeps the true mean of a
+            // DAC that alternates between two values to express a fractional rate (a median would
+            // lock onto the majority value instead).
+            let nom = i64::from(self.nominal_fp16);
+            if (i64::from(candidate) - i64::from(median)).abs() > (nom / FB_OUTLIER_DIV).max(16) {
+                return false;
+            }
+            let cur = i64::from(self.current_fp16);
+            let diff = i64::from(candidate) - cur;
+            let step = diff >> FB_EMA_SHIFT;
+            let step = if step == 0 { diff.signum() } else { step };
+            self.current_fp16 = (cur + step) as u32;
+        } else {
+            // Pull-in: run on the DAC's own clock as soon as it reports one.
+            self.current_fp16 = median;
+        }
         true
     }
 
@@ -187,6 +235,7 @@ mod tests {
         let fast: u32 = (6 << 16) + 400;
         assert!(p.apply_feedback(&fast.to_le_bytes()));
         assert!(p.current_fp16() > (6 << 16) && p.current_fp16() <= fast);
+        assert!(p.drift_ppm() > 0);
     }
 
     #[test]
@@ -197,5 +246,40 @@ mod tests {
         let bytes = raw_10_14.to_le_bytes();
         assert!(p.apply_feedback(&bytes[..3]));
         assert!(p.current_fp16() > p.nominal_fp16());
+    }
+
+    #[test]
+    fn median_rejects_single_spikes_after_lock() {
+        let mut p = IsoPacer::new(48_000, UsbSpeed::High, 1, 512, 8);
+        let nominal = 6u32 << 16;
+        let steady = nominal + 200;
+        for _ in 0..FB_MEDIAN_LEN {
+            assert!(p.apply_feedback(&steady.to_le_bytes()));
+        }
+        assert!(p.feedback_locked());
+        assert_eq!(p.current_fp16(), steady);
+        // One in-range but far-off report (+1.5%) must not move the clock at all.
+        let spike = nominal + (nominal / 66);
+        assert!(!p.apply_feedback(&spike.to_le_bytes()));
+        assert_eq!(p.current_fp16(), steady);
+        // A sustained change is followed gradually.
+        let moved = nominal + 600;
+        for _ in 0..200 {
+            p.apply_feedback(&moved.to_le_bytes());
+        }
+        assert!((i64::from(p.current_fp16()) - i64::from(moved)).abs() <= 1);
+    }
+
+    #[test]
+    fn alternating_feedback_averages_to_its_mean() {
+        let mut p = IsoPacer::new(44_100, UsbSpeed::High, 1, 512, 8);
+        let lo = p.nominal_fp16() - 60;
+        let hi = p.nominal_fp16() + 100;
+        for i in 0..400 {
+            let v: u32 = if i % 2 == 0 { lo } else { hi };
+            p.apply_feedback(&v.to_le_bytes());
+        }
+        let mean = i64::from(lo + hi) / 2;
+        assert!((i64::from(p.current_fp16()) - mean).abs() <= 12, "{} vs {mean}", p.current_fp16());
     }
 }

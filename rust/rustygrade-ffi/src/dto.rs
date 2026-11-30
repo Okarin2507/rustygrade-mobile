@@ -294,6 +294,13 @@ pub struct SettingsSnapshot {
     /// Userspace UAC1/UAC2 Direct USB DAC bit-perfect mode (`AndroidUsbBitPerfect`).
     /// Bypasses EQ and OS mixing; applies ReplayGain through the DAC's hardware Feature Unit when supported.
     pub usb_bit_perfect: bool,
+    /// DSD to a Direct USB DAC: `"auto"` (native DSD when the DAC has it, else PCM), `"native"`,
+    /// `"dop"` or `"pcm"` (`AndroidUsbDsdMode`).
+    pub usb_dsd_mode: String,
+    /// Silence sent before a new USB stream's first audio, in ms (`AndroidUsbWarmupMs`).
+    pub usb_warmup_ms: i32,
+    /// Inaudible keep-alive track against OEM background kills (`AndroidUsbKeepAlive`).
+    pub usb_keep_alive: bool,
     /// Full library scan on app launch (`ScanOnStartup`).
     pub scan_on_startup: bool,
     /// Automatically scan EBU R128 ReplayGain for newly added/untagged tracks (`AutoReplayGain`).

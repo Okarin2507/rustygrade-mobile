@@ -6,7 +6,7 @@ package dev.okarin.rustygrade.storage
  */
 object SafPaths {
     private val AUDIO_EXTENSIONS =
-        setOf("flac", "mp3", "wav", "aac", "ogg", "m4a", "wma", "aiff", "alac", "opus")
+        setOf("flac", "mp3", "wav", "aac", "ogg", "m4a", "wma", "aiff", "alac", "opus", "dsf", "dff")
 
     fun hasAudioExtension(name: String): Boolean =
         name.substringAfterLast('.', "").lowercase() in AUDIO_EXTENSIONS

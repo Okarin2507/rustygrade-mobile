@@ -23,7 +23,7 @@ use discovery::walk_paths;
 use scan::scan_locked;
 
 pub const AUDIO_EXTENSIONS: &[&str] = &[
-    "flac", "mp3", "wav", "aac", "ogg", "m4a", "wma", "aiff", "alac", "opus",
+    "flac", "mp3", "wav", "aac", "ogg", "m4a", "wma", "aiff", "alac", "opus", "dsf", "dff",
 ];
 
 #[derive(Debug, Clone)]
