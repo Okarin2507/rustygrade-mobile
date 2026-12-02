@@ -27,6 +27,7 @@ import dev.okarin.rustygrade.ui.theme.LocalAccent
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.caps
 import dev.okarin.rustygrade.ui.theme.hud
 
 /**
@@ -40,6 +41,7 @@ fun ScreenHeader(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     status: String? = null,
+    titleIsName: Boolean = false,
     actions: @Composable () -> Unit = {},
 ) {
     Row(
@@ -62,7 +64,7 @@ fun ScreenHeader(
         }
         Column(Modifier.weight(1f)) {
             Text(
-                if (Orbit.isMaterial) hud(title) else title.uppercase(),
+                if (titleIsName) caps(title) else if (Orbit.isMaterial) hud(title) else title.uppercase(),
                 color = Orbit.Text,
                 style = OrbitType.ScreenTitle,
                 maxLines = 1,

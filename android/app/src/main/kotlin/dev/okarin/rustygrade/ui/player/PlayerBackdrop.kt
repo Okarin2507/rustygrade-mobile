@@ -127,6 +127,6 @@ private fun MovingGlow(fullyOpen: Boolean) {
         shader.setFloatUniform("resolution", size.width, size.height)
         shader.setFloatUniform("time", time)
         shader.setFloatUniform("tint", glow.red, glow.green, glow.blue, 1f)
-        drawRect(brush)
+        drawRect(brush, alpha = if (Orbit.isDark) 1f else 0.5f)
     }
 }

@@ -249,7 +249,7 @@ private fun QueueContent(s: PlayerState, active: Boolean, modifier: Modifier) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (handLen > 0) {
-                    Text("$handLen " + hud("QUEUED BY HAND"), color = Orbit.Gold, style = OrbitType.Badge, maxLines = 1)
+                    Text(hud("$handLen QUEUED BY HAND"), color = Orbit.Gold, style = OrbitType.Badge, maxLines = 1)
                 }
             }
             IconTap(OrbitIcons.Trash, "Clear queue", Orbit.Danger, iconSize = Dimens.IconM) { showClear = true }

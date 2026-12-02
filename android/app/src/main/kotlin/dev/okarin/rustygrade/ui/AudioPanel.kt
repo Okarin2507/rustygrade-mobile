@@ -179,7 +179,7 @@ private fun usbLabel(status: UsbStatus, usbVol: UsbHardwareVolumeDto?, rgMode: S
         UsbStatus.NoDevice -> hud("USB: NO DAC CONNECTED")
         is UsbStatus.PermissionRequired -> "USB: ${status.device}$sep${hud("PERMISSION REQUIRED")}"
         is UsbStatus.Ready ->
-            "USB: ${status.uacVersion} ${hud("DIRECT READY")}$sep${status.device}$sep${hud("WAITING FOR PLAYBACK")}"
+            "USB: ${status.uacVersion} ${Orbit.pick("DIRECT READY", "direct ready")}$sep${status.device}$sep${hud("WAITING FOR PLAYBACK")}"
         is UsbStatus.Active -> {
             val fb = if (status.hasFeedback) "+FB" else ""
             val dspNote = when {
@@ -194,11 +194,11 @@ private fun usbLabel(status: UsbStatus, usbVol: UsbHardwareVolumeDto?, rgMode: S
                 UsbDsdTransport.DOP -> "DoP ${Dsd.label(status.dsdRate)} @ ${caps(formatKhz(status.sampleRate))}"
                 null -> "${caps(formatKhz(status.sampleRate))}$sep${hud("${status.bitResolution}-BIT")}"
             }
-            "USB: ${hud("BIT-PERFECT")} (${status.uacVersion} ${status.syncMode}$fb)$sep${status.device}$sep" +
+            "USB: ${Orbit.pick("BIT-PERFECT", "bit-perfect")} (${status.uacVersion} ${status.syncMode}$fb)$sep${status.device}$sep" +
                 "$format$sep$dspNote"
         }
         is UsbStatus.UnsupportedRate ->
-            "USB: ${status.device}$sep${caps(rateLabel(status.trackRate))} ${hud("NOT SUPPORTED BY DAC")}$sep${hud("SYSTEM OUTPUT")}"
+            "USB: ${status.device}$sep${caps(rateLabel(status.trackRate))} ${Orbit.pick("NOT SUPPORTED BY DAC", "not supported by DAC")}$sep${hud("SYSTEM OUTPUT")}"
         is UsbStatus.Failed -> "USB: ${hud("FAILED")}$sep${status.reason}"
     }
 }

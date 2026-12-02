@@ -2,6 +2,13 @@ package dev.okarin.rustygrade.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.Role
+import dev.okarin.rustygrade.ui.motion.pressScale
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,20 +49,48 @@ fun OrbitChip(
     modifier: Modifier = Modifier,
 ) {
     val shape = Orbit.shapes.control
-    Text(
-        hud(label),
-        modifier = modifier
-            // A 44 dp touch target; the drawn pill stays centered inside it.
-            .clip(shape)
-            .pressable(pressedScale = 0.95f, onClick = onClick)
-            .minimumTouchTarget()
-            .border(BorderStroke(Dimens.Stroke, if (active) Orbit.ActiveBorder else Orbit.Line), shape)
-            .background(if (active) Orbit.ActiveContainer else Orbit.Panel, shape)
-            .padding(horizontal = Dimens.RowGap, vertical = Space.M),
-        color = if (active) Orbit.OnActiveContainer else Orbit.TextDim,
-        style = OrbitType.Chip,
-        maxLines = 1,
-    )
+    val border = BorderStroke(Dimens.Stroke, if (active) Orbit.ActiveBorder else Orbit.Line)
+    val fill = if (active) Orbit.ActiveContainer else Orbit.Panel
+    val content = if (active) Orbit.OnActiveContainer else Orbit.TextDim
+    if (!Orbit.isMaterial) {
+        Text(
+            hud(label),
+            modifier = modifier
+                // A 44 dp touch target; the drawn pill stays centered inside it.
+                .clip(shape)
+                .pressable(pressedScale = 0.95f, onClick = onClick)
+                .minimumTouchTarget()
+                .border(border, shape)
+                .background(fill, shape)
+                .padding(horizontal = Dimens.RowGap, vertical = Space.M),
+            color = content,
+            style = OrbitType.Chip,
+            maxLines = 1,
+        )
+        return
+    }
+    // Material: the touch target is 44 dp but the ripple is limited to the drawn pill.
+    val source = remember { MutableInteractionSource() }
+    val indication = LocalIndication.current
+    Box(
+        modifier
+            .pressScale(source, true, 0.95f)
+            .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick)
+            .minimumTouchTarget(),
+    ) {
+        Text(
+            hud(label),
+            modifier = Modifier
+                .clip(shape)
+                .indication(source, indication)
+                .border(border, shape)
+                .background(fill, shape)
+                .padding(horizontal = Dimens.RowGap, vertical = Space.M),
+            color = content,
+            style = OrbitType.Chip,
+            maxLines = 1,
+        )
+    }
 }
 
 /** Grows the touch area to at least [size] x [size] without growing what is drawn inside it. */

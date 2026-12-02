@@ -267,6 +267,27 @@ fn merge_is_idempotent_and_preserves_android_settings() {
 }
 
 #[test]
+fn merge_carries_ui_theme_and_color_scheme_and_normalises_unknown_values() {
+    let _env = TestEnv::new("backup-theme");
+    let import = |json: &str| {
+        let bundle = BackupBundle {
+            collections_json: None,
+            stats_json: None,
+            settings_json: Some(json.to_owned()),
+            playlist_covers: Vec::new(),
+        };
+        import_backup_bundle(bundle, &[], &BackupImportOptions::default()).unwrap();
+        AppSettings::load()
+    };
+
+    let s = import(r#"{"UiTheme":"material","ColorScheme":"light"}"#);
+    assert_eq!((s.ui_theme.as_str(), s.color_scheme.as_str()), ("material", "light"));
+
+    let s = import(r#"{"UiTheme":"neon","ColorScheme":"sepia"}"#);
+    assert_eq!((s.ui_theme.as_str(), s.color_scheme.as_str()), ("lonetrail", "system"));
+}
+
+#[test]
 fn merge_mode_deletes_replaced_old_playlist_cover_after_save() {
     let env = TestEnv::new("backup-merge-cover");
     let old_img = env.root.join("cover_old.png");

@@ -110,7 +110,9 @@ internal fun DetailHero(
     // Glow tint at the top, fading into the void so the track list reads on a flat ground.
     val tint = remember(glow, Orbit.tokens) {
         Brush.verticalGradient(
-            0f to glow.withAlpha(Alpha.HeroFade),
+            // Material light: a dark cover under the dark text would drop below 4.5:1 (worst case
+            // black cover: Text ~9.9:1, TextDim ~5.3:1 at these alphas), so the wash is lighter.
+            0f to glow.withAlpha(if (Orbit.isDark) Alpha.HeroFade else 0.12f),
             0.45f to Orbit.Void.withAlpha(Alpha.Muted),
             1f to Orbit.Void,
         )
@@ -133,7 +135,7 @@ internal fun DetailHero(
                 modifier = Modifier
                     .matchParentSize()
                     .blur(Dimens.BackdropBlur)
-                    .graphicsLayer { alpha = Alpha.HeroScrim * reveal.value },
+                    .graphicsLayer { alpha = (if (Orbit.isDark) Alpha.HeroScrim else 0.18f) * reveal.value },
                 contentScale = ContentScale.Crop,
             )
         }

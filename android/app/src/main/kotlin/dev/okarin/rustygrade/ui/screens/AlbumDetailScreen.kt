@@ -271,7 +271,10 @@ fun AlbumDetailScreen(key: String) {
 
     if (confirmDelete) {
         ConfirmDialog(
-            message = hud("REMOVE \"") + album.name + hud("\" FROM THE LIBRARY? THE MUSIC FILES ARE NOT DELETED."),
+            message = Orbit.pick(
+                "REMOVE \"${album.name}\" FROM THE LIBRARY? THE MUSIC FILES ARE NOT DELETED.",
+                "Remove \"${album.name}\" from the library? The music files are not deleted.",
+            ),
             confirmLabel = "DELETE",
             onConfirm = {
                 confirmDelete = false

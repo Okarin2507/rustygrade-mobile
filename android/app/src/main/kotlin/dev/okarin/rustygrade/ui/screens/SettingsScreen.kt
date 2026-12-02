@@ -84,7 +84,7 @@ fun SettingsScreen() {
     val scan by env.library.scan.collectAsStateWithLifecycle()
     val appVersion = remember { appVersionName(context) }
 
-    val status = "VER $appVersion"
+    val status = hud("VER") + " $appVersion"
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("SYSTEM_CONFIG", status = status)
@@ -217,7 +217,7 @@ fun SettingsScreen() {
                     )
                     SpectrumBar()
                 }
-                Caption(hud("APP VERSION $appVersion"))
+                Caption(hud("APP VERSION") + " $appVersion")
             }
             Spacer(Modifier.height(Space.S))
         }
@@ -412,16 +412,22 @@ private fun BackupSyncPanel() {
         val p = pending.preview
         val title = hud(if (p.isSinglePlaylistExport) "SINGLE PLAYLIST ARCHIVE" else "WARNING")
         val message = if (p.isSinglePlaylistExport) {
-            hud("THIS ARCHIVE ONLY EXPORTS ONE PLAYLIST (\"") + (p.singlePlaylistName ?: hud("PLAYLIST")) +
-                hud("\", 0 FAVORITES, 0 SMART PLAYLISTS).\n\nREPLACING WILL WIPE ALL EXISTING PLAYLISTS, FAVORITES AND CUSTOM SMART PLAYLISTS.")
+            val name = p.singlePlaylistName ?: hud("PLAYLIST")
+            Orbit.pick(
+                "THIS ARCHIVE ONLY EXPORTS ONE PLAYLIST (\"$name\", 0 FAVORITES, 0 SMART PLAYLISTS).\n\n" +
+                    "REPLACING WILL WIPE ALL EXISTING PLAYLISTS, FAVORITES AND CUSTOM SMART PLAYLISTS.",
+                "This archive only exports one playlist (\"$name\", 0 favorites, 0 smart playlists).\n\n" +
+                    "Replacing will wipe all existing playlists, favorites and custom smart playlists.",
+            )
         } else {
             val sections = buildList {
                 if (p.hasCollections) add(hud("${p.playlistCount} PLAYLISTS · ${p.likedCount} LIKED · ${p.smartPlaylistCount} SMART"))
-                if (p.hasStats) add(hud("PLAY STATS"))
-                if (p.hasSettings) add(hud("SETTINGS"))
+                if (p.hasStats) add(Orbit.pick("PLAY STATS", "play stats"))
+                if (p.hasSettings) add(Orbit.pick("SETTINGS", "settings"))
                 if (p.coverCount > 0u) add(hud("${p.coverCount} COVERS"))
             }.joinToString(" · ")
-            hud("REPLACE CURRENT DATA WITH ARCHIVE (") + sections + hud(")? THIS CANNOT BE UNDONE.")
+            Orbit.pick("REPLACE CURRENT DATA WITH ARCHIVE (", "Replace current data with archive (") + sections +
+                Orbit.pick(")? THIS CANNOT BE UNDONE.", ")? This cannot be undone.")
         }
         AlertDialog(
             onDismissRequest = { env.library.dismissPendingReplace() },

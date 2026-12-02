@@ -107,7 +107,7 @@ internal fun OrbitDropdown(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                Orbit.pick(label.uppercase(), label),
+                hud(label),
                 modifier = Modifier.weight(1f),
                 color = if (open) Orbit.Gold else Orbit.Text,
                 style = OrbitType.Hud,
@@ -121,7 +121,7 @@ internal fun OrbitDropdown(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            Orbit.pick(text.uppercase(), text),
+                            hud(text),
                             color = if (key == selectedKey) Orbit.Gold else Orbit.Text,
                             style = if (key == selectedKey) OrbitType.HudBold else OrbitType.Hud,
                         )

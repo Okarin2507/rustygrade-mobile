@@ -338,7 +338,7 @@ private fun SyncedLyrics(lines: List<LyricLineInfo>, active: Boolean) {
             val color = when {
                 i == cur -> activeColor
                 // Sung lines stay at Muted: still WCAG AA on the void.
-                i < cur -> Orbit.Text.withAlpha(Alpha.Muted)
+                i < cur -> Orbit.Text.withAlpha(if (Orbit.isDark) Alpha.Muted else 0.72f)
                 else -> Orbit.Text.withAlpha(Alpha.LyricUpcoming)
             }
             Text(

@@ -234,7 +234,7 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
     Column(Modifier.fillMaxSize()) {
         // Pinned rather than inside the hero, so DONE stays reachable while reordering a long list.
         // While reordering the hero is usually scrolled away: name the playlist in the bar then.
-        ScreenHeader(if (activeReordering) title else headerTitle, onBack = { env.nav.pop() }) {
+        ScreenHeader(if (activeReordering) title else headerTitle, onBack = { env.nav.pop() }, titleIsName = activeReordering) {
             if (loaded && !missing) {
                 if (activeReordering) {
                     OrbitButton(
@@ -344,6 +344,7 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
                                     is PlaylistKind.Custom -> Box(
                                         Modifier
                                             .matchParentSize()
+                                            .clip(Orbit.shapes.cover)
                                             .clickable(
                                                 onClickLabel = if (coverPath == null) "Choose cover" else "Change cover",
                                                 role = Role.Button,

@@ -9,6 +9,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.drawable.toDrawable
+import dev.okarin.rustygrade.ui.theme.Orbit
+import dev.okarin.rustygrade.ui.theme.ThemePrefs
 import dev.okarin.rustygrade.ui.OrbitApp
 
 class MainActivity : ComponentActivity() {
@@ -17,11 +20,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb()),
-            navigationBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb()),
-        )
+        val choice = ThemePrefs.read(this)
+        val dark = choice.isDark(resources.configuration)
+        val clear = Color.Transparent.toArgb()
+        val bars = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         val engine = (application as RustygradeApp).engine
+        Orbit.start(choice, dark)
+        window.setBackgroundDrawable(Orbit.Void.toArgb().toDrawable())
         setContent {
             OrbitApp(
                 engine = engine,

@@ -28,7 +28,9 @@ import dev.okarin.rustygrade.ui.theme.LocalMotionEnabled
 import dev.okarin.rustygrade.ui.theme.Motion
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.isDarkTheme
+import dev.okarin.rustygrade.ui.theme.ThemeChoice
+import dev.okarin.rustygrade.ui.theme.ThemePrefs
+import androidx.compose.runtime.rememberUpdatedState
 import dev.okarin.rustygrade.ui.theme.orbitTween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -116,8 +118,6 @@ fun OrbitApp(
         UiEnv(engine, (library.getApplication<android.app.Application>() as dev.okarin.rustygrade.RustygradeApp).player, library, collections, nav, actions.scan, actions.addFolder)
     }
     val target by library.accent.collectAsStateWithLifecycle()
-    val accent by animatedAccent(target.accent)
-    val glow by animatedAccent(target.glow)
 
     BackHandler(enabled = nav.playerOpen || nav.canPop || nav.tab != Tab.Library) { nav.back() }
 
@@ -139,8 +139,16 @@ fun OrbitApp(
         if (settings?.scanOnStartup == true && LibraryViewModel.claimStartupScan()) actions.scan()
     }
 
-    val material = settings?.uiTheme == "material"
-    val dark = isDarkTheme(material, settings?.colorScheme ?: "system")
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Until the settings are loaded, the theme they had last time.
+    val saved = remember { ThemePrefs.read(context) }
+    val choice = settings?.let { ThemeChoice(it.uiTheme == "material", it.colorScheme) } ?: saved
+    LaunchedEffect(choice) { ThemePrefs.write(context, choice) }
+    val material = choice.material
+    val dark = choice.isDark(androidx.compose.ui.platform.LocalConfiguration.current)
+    // Material fades its whole color set itself; only Lonetrail follows the accent frame by frame.
+    val accent by if (material) rememberUpdatedState(target.accent) else animatedAccent(target.accent)
+    val glow by if (material) rememberUpdatedState(target.glow) else animatedAccent(target.glow)
     SystemBarIcons(dark)
 
     OrbitTheme(accent, glow, material, dark, target.accent, target.vivid, motionEnabled) {
@@ -205,8 +213,9 @@ fun OrbitApp(
 @Composable
 private fun SystemBarIcons(dark: Boolean) {
     val view = androidx.compose.ui.platform.LocalView.current
-    LaunchedEffect(view, dark) {
-        val window = (view.context as? android.app.Activity)?.window ?: return@LaunchedEffect
+    val activity = androidx.activity.compose.LocalActivity.current
+    LaunchedEffect(view, activity, dark) {
+        val window = activity?.window ?: return@LaunchedEffect
         androidx.core.view.WindowCompat.getInsetsController(window, view).run {
             isAppearanceLightStatusBars = !dark
             isAppearanceLightNavigationBars = !dark

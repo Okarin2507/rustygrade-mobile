@@ -59,8 +59,8 @@ fun AlbumCard(
     Column(
         modifier
             .fillMaxWidth()
-            .pressable(onLongClick = onLongClick, onClick = onClick)
             .clip(shape)
+            .pressable(onLongClick = onLongClick, onClick = onClick)
             .background(Orbit.Card, shape)
             .border(borderStroke, shape),
     ) {

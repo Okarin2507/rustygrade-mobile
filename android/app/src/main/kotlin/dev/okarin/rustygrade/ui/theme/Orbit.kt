@@ -3,7 +3,6 @@ package dev.okarin.rustygrade.ui.theme
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -40,10 +39,37 @@ import uniffi.rustygrade_ffi.MaterialSchemeInfo
  */
 object Orbit {
     var tokens: OrbitTokens by mutableStateOf(OrbitTokens.Lonetrail)
-        internal set
+        private set
 
-    val isMaterial get() = tokens.isMaterial
-    val shapes get() = tokens.shapes
+    /** What a cover change leaves alone: code that only asks about it skips the color fades. */
+    private var style: OrbitStyle by mutableStateOf(OrbitTokens.Lonetrail.style)
+
+    val isMaterial get() = style.decor == Decor.Material
+    val isDark get() = style.dark
+    val shapes get() = style.shapes
+
+    /** Switches to [next]. Never call it during composition. */
+    internal fun apply(next: OrbitTokens) {
+        if (style != next.style) style = next.style
+        tokens = next
+    }
+
+    private var started = false
+
+    /**
+     * Sets the theme of the process's first frame, before any composition. A later activity keeps the
+     * theme it finds; [OrbitTheme] fades it if the choice has changed.
+     */
+    fun start(choice: ThemeChoice, dark: Boolean) {
+        if (started) return
+        started = true
+        val next = if (choice.material) {
+            OrbitTokens.material(materialInfo(DefaultAccent, vivid = true, dark))
+        } else {
+            OrbitTokens.Lonetrail
+        }
+        apply(next)
+    }
 
     val Void get() = tokens.void
     val Panel get() = tokens.panel
@@ -127,19 +153,6 @@ private val SquareShapes = Shapes(
 private val MaterialTypography = Typography()
 private val MaterialShapes = Shapes()
 
-/** Whether the settings call for a dark UI. Lonetrail always is. */
-@Composable
-fun isDarkTheme(material: Boolean, colorScheme: String): Boolean =
-    if (!material) {
-        true
-    } else {
-        when (colorScheme) {
-            "dark" -> true
-            "light" -> false
-            else -> isSystemInDarkTheme()
-        }
-    }
-
 /**
  * The app theme: Lonetrail, or Material 3 generated from the cover's accent ([seed], the Orbit seed
  * when it is not [vivid]). A change fades the colors over 400 ms; shapes and type switch at once.
@@ -156,31 +169,30 @@ fun OrbitTheme(
     content: @Composable () -> Unit,
 ) {
     val info = remember(material, dark, seed, vivid) {
-        if (material) uniffi.rustygrade_ffi.materialScheme(seed.toRgb(), vivid, dark) else null
+        if (material) materialInfo(seed, vivid, dark) else null
     }
     val target = remember(info) { info?.let(OrbitTokens::material) ?: OrbitTokens.Lonetrail }
-    // The first frame must not fade in from another theme.
-    val first = remember { mutableStateOf(true) }
-    if (first.value) {
-        Orbit.tokens = target
-        first.value = false
-    }
+    // Every step recomposes what is on screen, so the fade is a few steps, not one per frame.
     LaunchedEffect(target) {
         val from = Orbit.tokens
         if (from == target) return@LaunchedEffect
-        if (!motion) {
-            Orbit.tokens = target
-            return@LaunchedEffect
+        if (motion) {
+            var shown = 0
+            animate(0f, 1f, animationSpec = tween(Motion.AccentFadeMs, easing = Motion.Ease.CubicOut)) { t, _ ->
+                val step = (t * FADE_STEPS).toInt()
+                if (step > shown && step < FADE_STEPS) {
+                    shown = step
+                    Orbit.apply(OrbitTokens.blend(from, target, step / FADE_STEPS.toFloat()))
+                }
+            }
         }
-        animate(0f, 1f, animationSpec = tween(Motion.AccentFadeMs, easing = Motion.Ease.CubicOut)) { t, _ ->
-            Orbit.tokens = OrbitTokens.blend(from, target, t)
-        }
-        Orbit.tokens = target
+        Orbit.apply(target)
     }
 
-    val tokens = Orbit.tokens
-    val uiAccent = if (tokens.isMaterial) tokens.primary else accent
-    val scheme = if (tokens.isMaterial && info != null) {
+    val uiAccent = if (info != null) target.primary else accent
+    // The cover's glow is made for dark surfaces; on light ones it would swallow dark text.
+    val uiGlow = if (info != null && !info.dark) colorOfRgb(info.primaryContainer.toLong()) else glow
+    val scheme = if (info != null) {
         remember(info) { materialColors(info) }
     } else {
         remember(accent) {
@@ -206,15 +218,20 @@ fun OrbitTheme(
             )
         }
     }
-    CompositionLocalProvider(LocalAccent provides uiAccent, LocalGlow provides glow) {
+    CompositionLocalProvider(LocalAccent provides uiAccent, LocalGlow provides uiGlow) {
         MaterialTheme(
             colorScheme = scheme,
-            typography = if (tokens.isMaterial) MaterialTypography else OrbitTypography,
-            shapes = if (tokens.isMaterial) MaterialShapes else SquareShapes,
+            typography = if (info != null) MaterialTypography else OrbitTypography,
+            shapes = if (info != null) MaterialShapes else SquareShapes,
             content = content,
         )
     }
 }
+
+private const val FADE_STEPS = 8
+
+private fun materialInfo(seed: Color, vivid: Boolean, dark: Boolean): MaterialSchemeInfo =
+    uniffi.rustygrade_ffi.materialScheme(seed.toRgb(), vivid, dark)
 
 private fun materialColors(s: MaterialSchemeInfo): ColorScheme {
     fun c(rgb: UInt) = colorOfRgb(rgb.toLong())

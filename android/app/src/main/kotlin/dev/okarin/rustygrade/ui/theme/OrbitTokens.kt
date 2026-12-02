@@ -48,6 +48,10 @@ data class OrbitShapes(
     }
 }
 
+/** The part of a theme that is not a color. */
+@Immutable
+data class OrbitStyle(val decor: Decor, val dark: Boolean, val shapes: OrbitShapes)
+
 /** Every color the UI draws with, by role. Lonetrail names; the Material values follow the desktop map. */
 @Immutable
 data class OrbitTokens(
@@ -86,6 +90,7 @@ data class OrbitTokens(
     val field: Color,
 ) {
     val isMaterial: Boolean get() = decor == Decor.Material
+    val style: OrbitStyle get() = OrbitStyle(decor, dark, shapes)
 
     companion object {
         /** The Orbit Terminal palette, adapted from `reference/theme.rs` for mobile contrast. */

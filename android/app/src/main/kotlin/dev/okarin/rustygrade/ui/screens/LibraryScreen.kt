@@ -169,7 +169,7 @@ fun LibraryScreen() {
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    Orbit.pick(option.label.uppercase(), option.label),
+                                    hud(option.label),
                                     color = if (option.key == current) Orbit.Gold else Orbit.Text,
                                     style = if (option.key == current) OrbitType.NumericBold else OrbitType.Numeric,
                                 )

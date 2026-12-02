@@ -11,9 +11,9 @@ import java.util.Locale
 
 /** Words that keep their spelling in a sentence-case label (the desktop list, `theme/label.rs`). */
 private val FIXED = listOf(
-    "ALSA", "API", "APIs", "BPM", "CD", "CPU", "DAC", "dB", "DoP", "DSD", "EQ", "FLAC", "Hz", "ID", "iTunes", "JSON",
-    "kHz", "KuGou", "LRC", "LRCLIB", "LUFS", "M3U", "M3U8", "MP3", "MusicBrainz", "NetEase", "OEM", "OK", "PCM", "PEQ",
-    "ReplayGain", "UAC", "URL", "USB", "ZIP", "Deezer", "Discogs", "Rustygrade", "Lonetrail", "Material", "Android",
+    "AAC", "AIFF", "ALAC", "ALSA", "API", "APIs", "APE", "BPM", "CAA", "CD", "CPU", "DAC", "dB", "DoP", "DSD", "EQ", "FLAC", "Hz", "HW", "ID", "iTunes", "JSON",
+    "kbps", "kHz", "KuGou", "LRC", "LRCLIB", "LUFS", "M3U", "M3U8", "MP3", "MusicBrainz", "NetEase", "OEM", "OGG", "OK", "OVH", "PCM", "PEQ",
+    "ReplayGain", "RG", "UAC", "URL", "USB", "WAV", "WMA", "ZIP", "Deezer", "Discogs", "Rustygrade", "Lonetrail", "Material", "Android",
 ).associateBy { it.lowercase(Locale.ROOT) }
 
 private val WORD = Regex("[\\p{L}\\p{N}]+")
@@ -30,6 +30,11 @@ internal fun sentenceCase(label: String): String {
         val before = s.substring(0, m.range.first).trimEnd()
         val starts = first || before.endsWith('.') || before.endsWith('!') || before.endsWith('?')
         first = false
+        // `A-Z`: a single letter joined by a hyphen keeps its capital.
+        val joined = word.length == 1 && (
+            s.getOrNull(m.range.last + 1) == '-' || s.getOrNull(m.range.first - 1) == '-'
+            )
+        if (joined) return@replace word.uppercase(Locale.ROOT)
         FIXED[word.lowercase(Locale.ROOT)]
             ?: word.lowercase(Locale.ROOT).let { if (starts) it.replaceFirstChar(Char::titlecase) else it }
     }

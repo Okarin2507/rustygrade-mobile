@@ -154,8 +154,10 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
                         Text(
                             String.format(
                                 Locale.US,
-                                hud("HW REPLAYGAIN") + " %+.1f dB -> " + hud("EFFECTIVE") + " %.1f dB" +
-                                    Orbit.pick(" // ", " · ") + hud("PCM BIT-PERFECT"),
+                                Orbit.pick(
+                                    "HW REPLAYGAIN %+.1f dB -> EFFECTIVE %.1f dB // PCM BIT-PERFECT",
+                                    "HW ReplayGain %+.1f dB -> effective %.1f dB · PCM bit-perfect",
+                                ),
                                 hw.replayGainDb,
                                 hw.currentDb,
                             ),

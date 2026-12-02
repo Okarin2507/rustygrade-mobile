@@ -65,6 +65,7 @@ import dev.okarin.rustygrade.ui.io
 import dev.okarin.rustygrade.ui.motion.enterOnce
 import dev.okarin.rustygrade.ui.motion.pressable
 import dev.okarin.rustygrade.ui.motion.rememberEnterScope
+import dev.okarin.rustygrade.ui.theme.iconClip
 import dev.okarin.rustygrade.ui.nav.PlaylistKind
 import dev.okarin.rustygrade.ui.nav.Route
 import dev.okarin.rustygrade.ui.theme.Alpha
@@ -289,7 +290,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, onSearch
             },
         )
         if (query.isNotEmpty()) {
-            Box(Modifier.size(48.dp).pressable(pressedScale = 0.9f) { onQueryChange("") }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(48.dp).iconClip().pressable(pressedScale = 0.9f) { onQueryChange("") }, contentAlignment = Alignment.Center) {
                 Icon(OrbitIcons.X, "Clear", tint = Orbit.TextDim, modifier = Modifier.size(Dimens.IconS))
             }
         }
