@@ -29,8 +29,9 @@ import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 
-private val GoldCursor = SolidColor(Orbit.Gold)
+private val GoldCursor get() = SolidColor(Orbit.Gold)
 
 /** Dark, square single-line text field; the border turns gold while focused. */
 @Composable
@@ -59,14 +60,14 @@ fun OrbitTextField(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = Dimens.FieldHeight)
-                    .background(Orbit.Void)
-                    .border(BorderStroke(Dimens.Stroke, if (focused) Orbit.Gold else Orbit.Line))
+                    .background(Orbit.pick(Orbit.Void, Orbit.Field), Orbit.shapes.field)
+                    .border(BorderStroke(Dimens.Stroke, if (focused) Orbit.Gold else Orbit.Line), Orbit.shapes.field)
                     .padding(horizontal = Space.M),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (state.text.isEmpty() && placeholder.isNotEmpty()) {
                     Text(
-                        placeholder,
+                        hud(placeholder),
                         color = Orbit.TextMute,
                         style = OrbitType.Numeric,
                         maxLines = 1,
@@ -102,14 +103,14 @@ fun OrbitMultilineTextField(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = 120.dp)
-                    .background(Orbit.Void)
-                    .border(BorderStroke(Dimens.Stroke, if (focused) Orbit.Gold else Orbit.Line))
+                    .background(Orbit.pick(Orbit.Void, Orbit.Field), Orbit.shapes.field)
+                    .border(BorderStroke(Dimens.Stroke, if (focused) Orbit.Gold else Orbit.Line), Orbit.shapes.field)
                     .padding(Space.M),
                 contentAlignment = Alignment.TopStart,
             ) {
                 if (state.text.isEmpty() && placeholder.isNotEmpty()) {
                     Text(
-                        placeholder,
+                        hud(placeholder),
                         color = Orbit.TextMute,
                         style = OrbitType.Numeric,
                     )

@@ -76,7 +76,7 @@ fun SeekBar(onSeek: (Long) -> Unit, modifier: Modifier = Modifier, fallbackDurat
     val fraction = held ?: liveFraction
     val shownMs = if (held != null) (held!! * durationMs).toLong() else positionMs
     val filledColor = rememberReadableAccentOn(Orbit.Void)
-    val trackColor = Orbit.Text.withAlpha(Alpha.Tint)
+    val trackColor = if (Orbit.isMaterial) Orbit.ActiveContainer else Orbit.Text.withAlpha(Alpha.Tint)
 
     Column(modifier.fillMaxWidth()) {
         Canvas(
@@ -156,6 +156,12 @@ fun SeekBar(onSeek: (Long) -> Unit, modifier: Modifier = Modifier, fallbackDurat
                     size = Size(fillW, trackH),
                     cornerRadius = radius,
                 )
+            }
+
+            if (Orbit.isMaterial) {
+                val r = if (dragging) 8.dp.toPx() else 6.dp.toPx()
+                drawCircle(filledColor, r, Offset(fillW.coerceIn(r, (size.width - r).coerceAtLeast(r)), size.height / 2f))
+                return@Canvas
             }
 
             // Crisp Lonetrail vertical cursor knob

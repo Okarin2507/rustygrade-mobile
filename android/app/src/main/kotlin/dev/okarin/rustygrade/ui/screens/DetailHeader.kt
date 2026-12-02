@@ -52,6 +52,7 @@ import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
 import dev.okarin.rustygrade.ui.theme.orbitTween
 import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
+import dev.okarin.rustygrade.ui.theme.label
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import java.io.File
 
@@ -107,7 +108,7 @@ internal fun DetailHero(
     val glow = LocalGlow.current
     val coverFile = remember(coverPath) { coverPath?.let(::File) }
     // Glow tint at the top, fading into the void so the track list reads on a flat ground.
-    val tint = remember(glow) {
+    val tint = remember(glow, Orbit.tokens) {
         Brush.verticalGradient(
             0f to glow.withAlpha(Alpha.HeroFade),
             0.45f to Orbit.Void.withAlpha(Alpha.Muted),
@@ -150,7 +151,7 @@ internal fun DetailHero(
                         scaleX = s
                         scaleY = s
                     }
-                    .border(BorderStroke(Dimens.Stroke, Orbit.Line)),
+                    .border(BorderStroke(Dimens.Stroke, Orbit.outline(Orbit.Line)), Orbit.shapes.cover),
             ) {
                 Cover(coverPath, Modifier.fillMaxSize(), bordered = false)
                 CornerBrackets(Modifier.matchParentSize().padding(Space.S))
@@ -183,7 +184,7 @@ internal fun DetailHero(
                 )
             }
             Text(
-                meta.uppercase(),
+                label(meta),
                 modifier = Modifier.padding(horizontal = Space.L),
                 color = Orbit.TextDim,
                 style = OrbitType.HeroMeta,

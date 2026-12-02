@@ -31,21 +31,24 @@ import dev.okarin.rustygrade.ui.theme.Alpha
 import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.LocalAccent
 import dev.okarin.rustygrade.ui.theme.Orbit
+import dev.okarin.rustygrade.ui.theme.label
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
 import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
 import dev.okarin.rustygrade.ui.theme.withAlpha
 
 /** The Lonetrail spectrum: orange → gold → teal, the desktop top rule and transport line. */
-val SpectrumBrush: Brush = Brush.horizontalGradient(
-    0.00f to Orbit.Orange,
-    0.50f to Orbit.Gold,
-    1.00f to Orbit.Teal,
-)
+val SpectrumBrush: Brush
+    get() = Brush.horizontalGradient(
+        0.00f to Orbit.Orange,
+        0.50f to Orbit.Gold,
+        1.00f to Orbit.Teal,
+    )
 
-/** The spectrum as a hairline rule across the top of the shell. */
+/** The spectrum as a hairline rule across the top of the shell. Material has none. */
 @Composable
 fun SpectrumBar(modifier: Modifier = Modifier) {
+    if (Orbit.isMaterial) return
     Box(modifier.fillMaxWidth().height(Dimens.Rule).background(SpectrumBrush))
 }
 
@@ -58,6 +61,7 @@ fun CornerBrackets(
     topLeft: Color = Orbit.Orange,
     bottomRight: Color? = Orbit.Teal,
 ) {
+    if (Orbit.isMaterial) return
     Canvas(modifier) {
         val len = length.toPx().coerceAtMost(minOf(size.width, size.height) * 0.45f)
         val thick = stroke.toPx()
@@ -84,8 +88,8 @@ fun BitPerfectGlyph(modifier: Modifier = Modifier, color: Color = Orbit.Teal) {
     Column(
         modifier
             .size(Dimens.BitGlyph)
-            .background(color.withAlpha(Alpha.Wash))
-            .border(Dimens.Stroke, color)
+            .background(color.withAlpha(Alpha.Wash), Orbit.shapes.tag)
+            .border(Dimens.Stroke, color, Orbit.shapes.tag)
             .padding(Space.Hair)
             .semantics { contentDescription = "Bit-perfect output" },
     ) {
@@ -120,7 +124,7 @@ fun QualityPill(text: String, modifier: Modifier = Modifier, accent: Boolean = f
 /** Crisp tracked section header such as `DISC 1`. */
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, color: Color = Orbit.TextDim) {
-    Text(text.uppercase(), modifier = modifier, color = color, style = OrbitType.Section)
+    Text(label(text), modifier = modifier, color = color, style = OrbitType.Section)
 }
 
 /**
@@ -129,6 +133,10 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, color: Color = Orb
  */
 @Composable
 fun Kicker(text: String, modifier: Modifier = Modifier, color: Color = Orbit.Teal) {
+    if (Orbit.isMaterial) {
+        Text(label(text), modifier, color = color, style = OrbitType.Chip, maxLines = 1)
+        return
+    }
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
         Box(Modifier.width(Dimens.TickS).height(Dimens.Stroke).background(color))
         Text(text.uppercase(), color = color, style = OrbitType.Kicker, maxLines = 1)

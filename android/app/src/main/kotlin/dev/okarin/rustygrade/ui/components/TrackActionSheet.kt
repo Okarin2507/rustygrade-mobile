@@ -24,7 +24,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,6 +38,7 @@ import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 import uniffi.rustygrade_ffi.TrackInfo
 
 /** One row of an action sheet. */
@@ -62,11 +62,11 @@ fun TrackActionSheet(track: TrackInfo, onDismiss: () -> Unit, extraActions: List
     var picking by remember { mutableStateOf(false) }
     val isLiked = track.id in LocalLikedIds.current
 
-    fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    fun say(text: String) = Toast.makeText(context, hud(text), Toast.LENGTH_SHORT).show()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RectangleShape,
+        shape = Orbit.shapes.sheet,
         containerColor = Orbit.PanelDeep,
         contentColor = Orbit.Text,
         dragHandle = { BottomSheetDefaults.DragHandle(color = Orbit.Line) },
@@ -98,7 +98,7 @@ fun TrackActionSheet(track: TrackInfo, onDismiss: () -> Unit, extraActions: List
             Divider()
             if (picking) {
                 PlaylistPicker(track, onDone = { name ->
-                    say("ADDED TO $name")
+                    say(Orbit.pick("ADDED TO $name", "Added to $name"))
                     onDismiss()
                 })
             } else {
@@ -161,7 +161,7 @@ fun ActionRow(action: SheetAction) {
     ) {
         Icon(action.icon, null, tint = tint, modifier = Modifier.size(Dimens.IconMd))
         Text(
-            action.label,
+            hud(action.label),
             color = tint,
             style = OrbitType.Button,
         )
@@ -205,7 +205,7 @@ fun PlaylistPicker(trackIds: List<String>, onDone: (playlistName: String) -> Uni
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
                         Text(p.name, color = Orbit.Text, style = OrbitType.RowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            pluralCount(count, "TRACK", "TRACKS"),
+                            hud(pluralCount(count, "TRACK", "TRACKS")),
                             color = Orbit.TextDim,
                             style = OrbitType.Badge,
                         )

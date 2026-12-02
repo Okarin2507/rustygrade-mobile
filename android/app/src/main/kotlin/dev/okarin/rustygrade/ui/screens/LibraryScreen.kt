@@ -67,6 +67,8 @@ import dev.okarin.rustygrade.ui.theme.LocalAccent
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
+import dev.okarin.rustygrade.ui.theme.label
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import uniffi.rustygrade_ffi.LibrarySnapshot
 import uniffi.rustygrade_ffi.SortOption
@@ -158,13 +160,14 @@ fun LibraryScreen() {
                     expanded = sortMenu,
                     onDismissRequest = { sortMenu = false },
                     containerColor = Orbit.Raised,
+                    shape = Orbit.shapes.menu,
                 ) {
                     val current = snapshot?.sort
                     sorts.forEach { option ->
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    option.label.uppercase(),
+                                    Orbit.pick(option.label.uppercase(), option.label),
                                     color = if (option.key == current) Orbit.Gold else Orbit.Text,
                                     style = if (option.key == current) OrbitType.NumericBold else OrbitType.Numeric,
                                 )
@@ -197,8 +200,10 @@ fun LibraryScreen() {
             val snapCount = snapshot
             if (snapCount != null) {
                 Text(
-                    if (albumsView) pluralCount(snapCount.albums.size, "ALBUM", "ALBUMS")
-                    else pluralCount(snapCount.artists.size, "ARTIST", "ARTISTS"),
+                    hud(
+                        if (albumsView) pluralCount(snapCount.albums.size, "ALBUM", "ALBUMS")
+                        else pluralCount(snapCount.artists.size, "ARTIST", "ARTISTS"),
+                    ),
                     color = Orbit.TextMute,
                     style = OrbitType.Counter,
                     maxLines = 1,
@@ -252,7 +257,7 @@ fun LibraryScreen() {
     if (confirmDelete && selected.isNotEmpty()) {
         val n = selected.size
         ConfirmDialog(
-            message = "REMOVE $n ${if (n == 1) "ALBUM" else "ALBUMS"} FROM THE LIBRARY? THE MUSIC FILES ARE NOT DELETED.",
+            message = hud("REMOVE $n ${if (n == 1) "ALBUM" else "ALBUMS"} FROM THE LIBRARY? THE MUSIC FILES ARE NOT DELETED."),
             confirmLabel = "DELETE",
             onConfirm = {
                 val keys = selected.toList()
@@ -324,7 +329,7 @@ private fun ScanStrip(scan: ScanUi, onCancel: () -> Unit) {
         is ScanUi.Running -> Column(Modifier.fillMaxWidth().padding(horizontal = Space.L, vertical = Space.Compact)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (scan.total > 0u) "${scan.phase.uppercase()} ${scan.scanned}/${scan.total}" else scan.phase.uppercase(),
+                    if (scan.total > 0u) "${label(scan.phase)} ${scan.scanned}/${scan.total}" else label(scan.phase),
                     modifier = Modifier.weight(1f),
                     color = Orbit.TextDim, style = OrbitType.Status,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -333,7 +338,7 @@ private fun ScanStrip(scan: ScanUi, onCancel: () -> Unit) {
                     Modifier.heightIn(min = Dimens.Touch).clickable(onClick = onCancel).padding(horizontal = Space.S),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("CANCEL", color = Orbit.Text, style = OrbitType.StatusBold)
+                    Text(hud("CANCEL"), color = Orbit.Text, style = OrbitType.StatusBold)
                 }
             }
             if (scan.total > 0u) {
@@ -349,8 +354,9 @@ private fun ScanStrip(scan: ScanUi, onCancel: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = Space.L, vertical = Space.Compact)
-                .background(Orbit.Danger.withAlpha(Alpha.Wash))
-                .border(BorderStroke(Dimens.Stroke, Orbit.Danger.withAlpha(Alpha.BorderSoft)))
+                .clip(Orbit.shapes.row)
+                .background(Orbit.Danger.withAlpha(Alpha.Wash), Orbit.shapes.row)
+                .border(BorderStroke(Dimens.Stroke, Orbit.outline(Orbit.Danger.withAlpha(Alpha.BorderSoft))), Orbit.shapes.row)
                 .padding(start = Space.M, end = Space.Xs, top = Space.Hair, bottom = Space.Hair),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.S),
@@ -374,13 +380,14 @@ private fun ScanStrip(scan: ScanUi, onCancel: () -> Unit) {
                 if (summary.removedTracks > 0u) add("-${summary.removedTracks} REMOVED")
                 if (summary.covers > 0u) add("${summary.covers} COVERS")
             }
-            val doneLabel = if (parts.isEmpty()) "LIBRARY UP TO DATE" else parts.joinToString(" · ")
+            val doneLabel = hud(if (parts.isEmpty()) "LIBRARY UP TO DATE" else parts.joinToString(" · "))
             Row(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Space.L, vertical = Space.Compact)
-                    .background(Orbit.Teal.withAlpha(Alpha.Wash))
-                    .border(BorderStroke(Dimens.Stroke, Orbit.Teal.withAlpha(Alpha.BorderSoft)))
+                    .clip(Orbit.shapes.row)
+                    .background(Orbit.Teal.withAlpha(Alpha.Wash), Orbit.shapes.row)
+                    .border(BorderStroke(Dimens.Stroke, Orbit.outline(Orbit.Teal.withAlpha(Alpha.BorderSoft))), Orbit.shapes.row)
                     .padding(start = Space.M, end = Space.Xs, top = Space.Hair, bottom = Space.Hair),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.S),
@@ -416,8 +423,9 @@ private fun TerminalHeader(
     ) {
         Box(
             Modifier
-                .background(Orbit.Card)
-                .border(BorderStroke(Dimens.Stroke, Orbit.Line))
+                .clip(Orbit.shapes.card)
+                .background(Orbit.Card, Orbit.shapes.card)
+                .border(BorderStroke(Dimens.Stroke, Orbit.outline(Orbit.Line)), Orbit.shapes.card)
                 .padding(start = Dimens.RowPadV, end = Space.M, top = 7.dp, bottom = 7.dp),
         ) {
             Row(
@@ -427,7 +435,7 @@ private fun TerminalHeader(
                 Box(
                     Modifier
                         .size(Space.Xxl)
-                        .border(BorderStroke(Dimens.Stroke, Orbit.Orange)),
+                        .border(BorderStroke(Dimens.Stroke, Orbit.Orange), Orbit.shapes.tag),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(OrbitIcons.Terminal, null, tint = Orbit.Orange, modifier = Modifier.size(13.dp))
@@ -435,12 +443,14 @@ private fun TerminalHeader(
                 // Title and LED share a tight row: the LED sits right after "RL09", raised to cap height.
                 Row {
                     Text(
-                        "[PROJECT_LT] RL09",
+                        Orbit.pick("[PROJECT_LT] RL09", "Rustygrade"),
                         color = Orbit.Text,
                         style = OrbitType.TerminalTitle,
                         maxLines = 1,
                     )
-                    StatusDot(Orbit.Green, Modifier.align(Alignment.Top).padding(start = Space.Hair), size = Space.Compact)
+                    if (!Orbit.isMaterial) {
+                        StatusDot(Orbit.Green, Modifier.align(Alignment.Top).padding(start = Space.Hair), size = Space.Compact)
+                    }
                 }
             }
         }
@@ -473,7 +483,7 @@ private fun LibraryViewTab(
             )
         }
         Text(
-            label,
+            hud(label),
             color = if (active) Orbit.Gold else Orbit.TextDim,
             style = if (active) OrbitType.ViewTabActive else OrbitType.ViewTab,
             maxLines = 1,
@@ -490,7 +500,7 @@ private fun SelectionBar(count: Int, onSelectAll: () -> Unit, onCancel: () -> Un
             Modifier.fillMaxWidth().padding(horizontal = Space.L, vertical = Dimens.RowPadV),
             verticalArrangement = Arrangement.spacedBy(Space.S),
         ) {
-            Text("$count SELECTED", color = Orbit.Gold, style = OrbitType.Button)
+            Text(hud("$count SELECTED"), color = Orbit.Gold, style = OrbitType.Button)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
                 OrbitButton("SELECT ALL", onSelectAll, Modifier.weight(1f))
                 OrbitButton("CANCEL", onCancel, Modifier.weight(1f))

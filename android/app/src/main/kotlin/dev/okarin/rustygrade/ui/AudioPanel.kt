@@ -29,6 +29,9 @@ import dev.okarin.rustygrade.ui.screens.ToggleRow
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.caps
+import dev.okarin.rustygrade.ui.theme.hud
+import dev.okarin.rustygrade.ui.theme.label
 import uniffi.rustygrade_ffi.UsbDsdTransport
 import uniffi.rustygrade_ffi.UsbHardwareVolumeDto
 import uniffi.rustygrade_ffi.eqPresets
@@ -50,7 +53,7 @@ fun AudioSettings() {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.Compact)) {
             presets.forEach { preset ->
                 OrbitChip(
-                    label = preset.name.uppercase(),
+                    label = label(preset.name),
                     active = s.eqPreset.equals(preset.name, ignoreCase = true),
                     onClick = { env.library.setEq(true, preset.name) },
                 )
@@ -76,7 +79,7 @@ fun AudioSettings() {
             usbLabel(usb, usbVol, s.replayGain),
             color = when (usb) {
                 is UsbStatus.Active -> Orbit.Teal
-                is UsbStatus.Ready, is UsbStatus.PermissionRequired, is UsbStatus.UnsupportedRate -> Orbit.Gold
+                is UsbStatus.Ready, is UsbStatus.PermissionRequired, is UsbStatus.UnsupportedRate -> Orbit.Caution
                 is UsbStatus.Failed -> Orbit.Danger
                 else -> Orbit.TextDim
             },
@@ -156,7 +159,7 @@ private fun UsbAdvancedSettings(dsdMode: String, warmupMs: Int, keepAlive: Boole
         Text(
             "Battery optimization is on for Rustygrade: it may stop playback with the screen off. " +
                 (BatteryOptimization.oemHint() ?: "Set battery usage to Unrestricted."),
-            color = Orbit.Gold,
+            color = Orbit.Caution,
             style = OrbitType.Body,
         )
         OrbitButton("BATTERY SETTINGS", onClick = { BatteryOptimization.openSettings(context) })
@@ -169,32 +172,35 @@ private fun rateLabel(rateHz: Int): String = if (Dsd.isDsdRate(rateHz)) Dsd.labe
 private fun formatKhz(rateHz: Int): String =
     if (rateHz % 1000 == 0) "${rateHz / 1000} kHz" else "%.1f kHz".format(Locale.US, rateHz / 1000.0)
 
-private fun usbLabel(status: UsbStatus, usbVol: UsbHardwareVolumeDto?, rgMode: String): String = when (status) {
-    UsbStatus.Off -> "USB: OFF"
-    UsbStatus.NoDevice -> "USB: NO DAC CONNECTED"
-    is UsbStatus.PermissionRequired -> "USB: ${status.device} // PERMISSION REQUIRED"
-    is UsbStatus.Ready ->
-        "USB: ${status.uacVersion} DIRECT READY // ${status.device} // WAITING FOR PLAYBACK"
-    is UsbStatus.Active -> {
-        val fb = if (status.hasFeedback) "+FB" else ""
-        val dspNote = when {
-            usbVol == null -> "EQ/REPLAYGAIN BYPASSED"
-            abs(usbVol.replayGainDb) > 0.01f ->
-                "EQ BYPASSED // RG ${String.format(Locale.US, "%+.1f dB", usbVol.replayGainDb)} HW"
-            rgMode != "no" -> "EQ BYPASSED // RG VIA DAC HW"
-            else -> "EQ BYPASSED"
+private fun usbLabel(status: UsbStatus, usbVol: UsbHardwareVolumeDto?, rgMode: String): String {
+    val sep = Orbit.pick(" // ", " · ")
+    return when (status) {
+        UsbStatus.Off -> hud("USB: OFF")
+        UsbStatus.NoDevice -> hud("USB: NO DAC CONNECTED")
+        is UsbStatus.PermissionRequired -> "USB: ${status.device}$sep${hud("PERMISSION REQUIRED")}"
+        is UsbStatus.Ready ->
+            "USB: ${status.uacVersion} ${hud("DIRECT READY")}$sep${status.device}$sep${hud("WAITING FOR PLAYBACK")}"
+        is UsbStatus.Active -> {
+            val fb = if (status.hasFeedback) "+FB" else ""
+            val dspNote = when {
+                usbVol == null -> hud("EQ/REPLAYGAIN BYPASSED")
+                abs(usbVol.replayGainDb) > 0.01f ->
+                    "${hud("EQ BYPASSED")}${sep}RG ${String.format(Locale.US, "%+.1f dB", usbVol.replayGainDb)} HW"
+                rgMode != "no" -> "${hud("EQ BYPASSED")}${sep}${Orbit.pick("RG VIA DAC HW", "RG via DAC hardware")}"
+                else -> hud("EQ BYPASSED")
+            }
+            val format = when (status.dsdTransport) {
+                UsbDsdTransport.NATIVE -> "${hud("NATIVE")} ${Dsd.label(status.dsdRate)}"
+                UsbDsdTransport.DOP -> "DoP ${Dsd.label(status.dsdRate)} @ ${caps(formatKhz(status.sampleRate))}"
+                null -> "${caps(formatKhz(status.sampleRate))}$sep${hud("${status.bitResolution}-BIT")}"
+            }
+            "USB: ${hud("BIT-PERFECT")} (${status.uacVersion} ${status.syncMode}$fb)$sep${status.device}$sep" +
+                "$format$sep$dspNote"
         }
-        val format = when (status.dsdTransport) {
-            UsbDsdTransport.NATIVE -> "NATIVE ${Dsd.label(status.dsdRate)}"
-            UsbDsdTransport.DOP -> "DoP ${Dsd.label(status.dsdRate)} @ ${formatKhz(status.sampleRate).uppercase()}"
-            null -> "${formatKhz(status.sampleRate).uppercase()} // ${status.bitResolution}-BIT"
-        }
-        "USB: BIT-PERFECT (${status.uacVersion} ${status.syncMode}$fb) // ${status.device} // " +
-            "$format // $dspNote"
+        is UsbStatus.UnsupportedRate ->
+            "USB: ${status.device}$sep${caps(rateLabel(status.trackRate))} ${hud("NOT SUPPORTED BY DAC")}$sep${hud("SYSTEM OUTPUT")}"
+        is UsbStatus.Failed -> "USB: ${hud("FAILED")}$sep${status.reason}"
     }
-    is UsbStatus.UnsupportedRate ->
-        "USB: ${status.device} // ${rateLabel(status.trackRate).uppercase()} NOT SUPPORTED BY DAC // SYSTEM OUTPUT"
-    is UsbStatus.Failed -> "USB: FAILED // ${status.reason}"
 }
 
 private fun usbNote(status: UsbStatus, usbVol: UsbHardwareVolumeDto?): String? = when (status) {

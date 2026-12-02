@@ -37,7 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -59,6 +59,8 @@ import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.caps
+import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -104,7 +106,7 @@ fun LyricPickerSheet(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = (e.message ?: "SEARCH FAILED").uppercase()
+            error = caps(e.message ?: "Search failed")
             emptyList()
         } finally {
             loading = false
@@ -114,7 +116,7 @@ fun LyricPickerSheet(
     ModalBottomSheet(
         onDismissRequest = { if (!saving) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RectangleShape,
+        shape = Orbit.shapes.sheet,
         containerColor = Orbit.PanelDeep,
         contentColor = Orbit.Text,
         dragHandle = { BottomSheetDefaults.DragHandle(color = Orbit.Line) },
@@ -157,7 +159,7 @@ fun LyricPickerSheet(
 
             when {
                 loading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Text("QUERYING LRCLIB // NETEASE // KUGOU // OVH…", color = Orbit.Gold, style = OrbitType.Hud)
+                    Text(hud("QUERYING LRCLIB // NETEASE // KUGOU // OVH…"), color = Orbit.Gold, style = OrbitType.Hud)
                 }
                 results.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     EmptyMessage("NO LYRICS FOUND — TRY EDITING THE QUERY")
@@ -187,7 +189,7 @@ fun LyricPickerSheet(
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (e: Exception) {
-                                        error = (e.message ?: "COULD NOT SAVE LYRICS").uppercase()
+                                        error = caps(e.message ?: "Could not save lyrics")
                                         saving = false
                                     }
                                 }
@@ -209,8 +211,12 @@ private fun LyricCandidateCard(
     Column(
         Modifier
             .fillMaxWidth()
-            .background(Orbit.Panel)
-            .border(BorderStroke(Dimens.Stroke, if (candidate.synced) Orbit.Teal.withAlpha(Alpha.BorderSoft) else Orbit.LineSoft))
+            .clip(Orbit.shapes.card)
+            .background(Orbit.Panel, Orbit.shapes.card)
+            .border(
+                BorderStroke(Dimens.Stroke, Orbit.outline(if (candidate.synced) Orbit.Teal.withAlpha(Alpha.BorderSoft) else Orbit.LineSoft)),
+                Orbit.shapes.card,
+            )
             .then(if (enabled) Modifier.pressable(pressedScale = 0.985f, onClick = onClick) else Modifier)
             .padding(Space.M),
         verticalArrangement = Arrangement.spacedBy(Space.Xs),
@@ -312,7 +318,7 @@ fun CoverPickerSheet(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = (e.message ?: "SEARCH FAILED").uppercase()
+            error = caps(e.message ?: "Search failed")
             emptyList()
         } finally {
             loading = false
@@ -322,7 +328,7 @@ fun CoverPickerSheet(
     ModalBottomSheet(
         onDismissRequest = { if (!downloading) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RectangleShape,
+        shape = Orbit.shapes.sheet,
         containerColor = Orbit.PanelDeep,
         contentColor = Orbit.Text,
         dragHandle = { BottomSheetDefaults.DragHandle(color = Orbit.Line) },
@@ -359,7 +365,7 @@ fun CoverPickerSheet(
                 enabled = !loading && !downloading && (albumQuery.isNotBlank() || trackTitle.isNotBlank()),
             )
             if (downloading) {
-                Text("DOWNLOADING HIGH-RES COVER…", color = Orbit.Gold, style = OrbitType.Hud)
+                Text(hud("DOWNLOADING HIGH-RES COVER…"), color = Orbit.Gold, style = OrbitType.Hud)
             }
             error?.let {
                 Text(it, color = Orbit.Danger, style = OrbitType.Hud)
@@ -368,7 +374,7 @@ fun CoverPickerSheet(
 
             when {
                 loading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Text("QUERYING ITUNES // DEEZER // COVER ART ARCHIVE…", color = Orbit.Gold, style = OrbitType.Hud)
+                    Text(hud("QUERYING ITUNES // DEEZER // COVER ART ARCHIVE…"), color = Orbit.Gold, style = OrbitType.Hud)
                 }
                 results.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     EmptyMessage("NO COVERS FOUND — TRY EDITING THE QUERY")
@@ -405,7 +411,7 @@ fun CoverPickerSheet(
                                                     onDismiss()
                                                 } else {
                                                     downloading = false
-                                                    error = "COVER DOWNLOAD FAILED — TRY ANOTHER RESULT"
+                                                    error = hud("COVER DOWNLOAD FAILED — TRY ANOTHER RESULT")
                                                 }
                                             }
                                         },
@@ -442,8 +448,9 @@ private fun CoverCandidateTile(
 
     Column(
         modifier
-            .background(Orbit.Panel)
-            .border(BorderStroke(Dimens.Stroke, if (isBest) Orbit.Teal else Orbit.LineSoft))
+            .clip(Orbit.shapes.card)
+            .background(Orbit.Panel, Orbit.shapes.card)
+            .border(BorderStroke(Dimens.Stroke, Orbit.outline(if (isBest) Orbit.Teal else Orbit.LineSoft)), Orbit.shapes.card)
             .then(if (enabled) Modifier.pressable(pressedScale = 0.97f, onClick = onClick) else Modifier)
             .padding(Space.S),
         verticalArrangement = Arrangement.spacedBy(Space.Compact),
@@ -452,8 +459,9 @@ private fun CoverCandidateTile(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .background(Orbit.Card)
-                .border(BorderStroke(Dimens.Stroke, Orbit.LineSoft)),
+                .clip(Orbit.shapes.cover)
+                .background(Orbit.Card, Orbit.shapes.cover)
+                .border(BorderStroke(Dimens.Stroke, Orbit.outline(Orbit.LineSoft)), Orbit.shapes.cover),
             contentAlignment = Alignment.Center,
         ) {
             val img = thumb
@@ -465,7 +473,7 @@ private fun CoverCandidateTile(
                     contentScale = ContentScale.Crop,
                 )
             } else {
-                Text("LOADING", color = Orbit.TextMute, style = OrbitType.Hud)
+                Text(hud("LOADING"), color = Orbit.TextMute, style = OrbitType.Hud)
             }
             Row(
                 Modifier
@@ -498,10 +506,11 @@ private fun CoverCandidateTile(
 @Composable
 private fun SourceBadge(label: String, color: Color) {
     Text(
-        label,
+        hud(label),
         modifier = Modifier
-            .background(Orbit.Void.withAlpha(Alpha.TextOnArt))
-            .border(BorderStroke(Dimens.Stroke, color.withAlpha(Alpha.Border)))
+            .clip(Orbit.shapes.tag)
+            .background(Orbit.Void.withAlpha(Alpha.TextOnArt), Orbit.shapes.tag)
+            .border(BorderStroke(Dimens.Stroke, color.withAlpha(Alpha.Border)), Orbit.shapes.tag)
             .padding(horizontal = Space.Compact, vertical = Space.Hair),
         color = color,
         style = OrbitType.MicroBadge,

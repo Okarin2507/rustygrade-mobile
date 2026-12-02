@@ -5,7 +5,9 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use rustygrade_core::settings::{KEY_USE_MEDIA_STORE, normalize_library_view};
+use rustygrade_core::settings::{
+    KEY_USE_MEDIA_STORE, normalize_color_scheme, normalize_library_view, normalize_ui_theme,
+};
 use rustygrade_core::{
     CollectionsData, CollectionsStore, CoverPaths, PlayStats, PlaylistCovers, PlaylistData,
     SmartPlaylistData, SmartPlaylists, SmartRule, delete_unreferenced_covers_with_extra,
@@ -66,6 +68,84 @@ fn rgb(c: [u8; 3]) -> u32 {
 pub fn cover_palette(path: String) -> PaletteInfo {
     let p = extract_cover_palette(Path::new(&path)).unwrap_or_default();
     PaletteInfo { accent: rgb(p.accent), glow: rgb(p.glow), vivid: p.vivid }
+}
+
+/// A Material 3 color scheme, every role as `0xRRGGBB`.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MaterialSchemeInfo {
+    pub dark: bool,
+    pub primary: u32,
+    pub on_primary: u32,
+    pub primary_container: u32,
+    pub on_primary_container: u32,
+    pub inverse_primary: u32,
+    pub secondary: u32,
+    pub on_secondary: u32,
+    pub secondary_container: u32,
+    pub on_secondary_container: u32,
+    pub tertiary: u32,
+    pub on_tertiary: u32,
+    pub tertiary_container: u32,
+    pub on_tertiary_container: u32,
+    pub error: u32,
+    pub on_error: u32,
+    pub error_container: u32,
+    pub on_error_container: u32,
+    pub surface: u32,
+    pub surface_dim: u32,
+    pub surface_bright: u32,
+    pub surface_container_lowest: u32,
+    pub surface_container_low: u32,
+    pub surface_container: u32,
+    pub surface_container_high: u32,
+    pub surface_container_highest: u32,
+    pub on_surface: u32,
+    pub on_surface_variant: u32,
+    pub outline: u32,
+    pub outline_variant: u32,
+    pub inverse_surface: u32,
+    pub inverse_on_surface: u32,
+}
+
+/// The Material 3 scheme of a cover accent (`0xRRGGBB`); the Orbit seed when it is not `vivid`.
+#[uniffi::export]
+pub fn material_scheme(accent: u32, vivid: bool, dark: bool) -> MaterialSchemeInfo {
+    let [_, r, g, b] = accent.to_be_bytes();
+    let s = rustygrade_core::material_scheme([r, g, b], vivid, dark);
+    MaterialSchemeInfo {
+        dark: s.dark,
+        primary: rgb(s.primary),
+        on_primary: rgb(s.on_primary),
+        primary_container: rgb(s.primary_container),
+        on_primary_container: rgb(s.on_primary_container),
+        inverse_primary: rgb(s.inverse_primary),
+        secondary: rgb(s.secondary),
+        on_secondary: rgb(s.on_secondary),
+        secondary_container: rgb(s.secondary_container),
+        on_secondary_container: rgb(s.on_secondary_container),
+        tertiary: rgb(s.tertiary),
+        on_tertiary: rgb(s.on_tertiary),
+        tertiary_container: rgb(s.tertiary_container),
+        on_tertiary_container: rgb(s.on_tertiary_container),
+        error: rgb(s.error),
+        on_error: rgb(s.on_error),
+        error_container: rgb(s.error_container),
+        on_error_container: rgb(s.on_error_container),
+        surface: rgb(s.surface),
+        surface_dim: rgb(s.surface_dim),
+        surface_bright: rgb(s.surface_bright),
+        surface_container_lowest: rgb(s.surface_container_lowest),
+        surface_container_low: rgb(s.surface_container_low),
+        surface_container: rgb(s.surface_container),
+        surface_container_high: rgb(s.surface_container_high),
+        surface_container_highest: rgb(s.surface_container_highest),
+        on_surface: rgb(s.on_surface),
+        on_surface_variant: rgb(s.on_surface_variant),
+        outline: rgb(s.outline),
+        outline_variant: rgb(s.outline_variant),
+        inverse_surface: rgb(s.inverse_surface),
+        inverse_on_surface: rgb(s.inverse_on_surface),
+    }
 }
 
 #[uniffi::export]
@@ -386,6 +466,18 @@ impl RustygradeEngine {
         self.update_settings_field(|s| s.accent_from_cover = enabled);
     }
 
+    /// `"lonetrail"` or `"material"`.
+    pub fn set_ui_theme(&self, theme: String) {
+        let theme = normalize_ui_theme(&theme).to_owned();
+        self.update_settings_field(|s| s.ui_theme = theme);
+    }
+
+    /// `"system"`, `"dark"` or `"light"`.
+    pub fn set_color_scheme(&self, scheme: String) {
+        let scheme = normalize_color_scheme(&scheme).to_owned();
+        self.update_settings_field(|s| s.color_scheme = scheme);
+    }
+
     pub fn set_use_media_store(&self, enabled: bool) {
         self.update_settings_field(|s| {
             s.extra.insert(KEY_USE_MEDIA_STORE.to_owned(), serde_json::Value::Bool(enabled));
@@ -588,7 +680,17 @@ mod tests {
         lib.set_accent_from_cover(false);
         lib.set_use_media_store(false);
         lib.set_library_view("whatever".into());
+        lib.set_ui_theme("material".into());
+        lib.set_color_scheme("light".into());
         let s = lib.load_settings();
+        assert_eq!((s.ui_theme.as_str(), s.color_scheme.as_str()), ("material", "light"));
+        lib.set_ui_theme("whatever".into());
+        lib.set_color_scheme("whatever".into());
+        let reset = lib.load_settings();
+        assert_eq!((reset.ui_theme.as_str(), reset.color_scheme.as_str()), ("lonetrail", "system"));
+        // The same golden color as the desktop build.
+        assert_eq!(material_scheme(0xFF6B35, true, true).primary, 0xFFB59D);
+        assert_eq!(material_scheme(0x808080, false, false).primary, 0x8F4C35);
         assert_eq!((s.library_sort.as_str(), s.library_view.as_str()), ("year_desc", "albums"));
         assert!(!s.accent_from_cover && !s.use_media_store);
     }

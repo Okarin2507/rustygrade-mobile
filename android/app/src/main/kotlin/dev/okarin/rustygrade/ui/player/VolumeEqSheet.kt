@@ -36,7 +36,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -55,6 +54,7 @@ import dev.okarin.rustygrade.ui.theme.LocalAccent
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -107,7 +107,7 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RectangleShape,
+        shape = Orbit.shapes.sheet,
         containerColor = Orbit.PanelDeep,
         contentColor = Orbit.Text,
         dragHandle = { BottomSheetDefaults.DragHandle(color = Orbit.Line) },
@@ -154,7 +154,8 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
                         Text(
                             String.format(
                                 Locale.US,
-                                "HW REPLAYGAIN %+.1f dB -> EFFECTIVE %.1f dB // PCM BIT-PERFECT",
+                                hud("HW REPLAYGAIN") + " %+.1f dB -> " + hud("EFFECTIVE") + " %.1f dB" +
+                                    Orbit.pick(" // ", " · ") + hud("PCM BIT-PERFECT"),
                                 hw.replayGainDb,
                                 hw.currentDb,
                             ),

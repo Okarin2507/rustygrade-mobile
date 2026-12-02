@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -31,6 +32,7 @@ import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.withAlpha
 
 /**
@@ -49,8 +51,9 @@ internal fun SettingsPanel(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .background(Orbit.Panel)
-                    .border(BorderStroke(Dimens.Stroke, Orbit.LineSoft))
+                    .clip(Orbit.shapes.panel)
+                    .background(Orbit.Panel, Orbit.shapes.panel)
+                    .border(BorderStroke(Dimens.Stroke, Orbit.outline(Orbit.LineSoft)), Orbit.shapes.panel)
                     .padding(horizontal = Space.L, vertical = Space.M),
                 verticalArrangement = Arrangement.spacedBy(Space.M),
                 content = content,
@@ -68,14 +71,18 @@ internal fun OrbitSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
-        colors = SwitchDefaults.colors(
-            checkedThumbColor = Orbit.Teal,
-            checkedTrackColor = Orbit.Teal.withAlpha(Alpha.Faint),
-            checkedBorderColor = Orbit.Teal,
-            uncheckedThumbColor = Orbit.TextDim,
-            uncheckedTrackColor = Orbit.Void,
-            uncheckedBorderColor = Orbit.Line,
-        ),
+        colors = if (Orbit.isMaterial) {
+            SwitchDefaults.colors()
+        } else {
+            SwitchDefaults.colors(
+                checkedThumbColor = Orbit.Teal,
+                checkedTrackColor = Orbit.Teal.withAlpha(Alpha.Faint),
+                checkedBorderColor = Orbit.Teal,
+                uncheckedThumbColor = Orbit.TextDim,
+                uncheckedTrackColor = Orbit.Void,
+                uncheckedBorderColor = Orbit.Line,
+            )
+        },
     )
 }
 
@@ -117,7 +124,7 @@ internal fun ToggleRow(
 /** The bright tracked mono label of a setting row (`CROSSFADE`, `REPLAYGAIN`). */
 @Composable
 internal fun SettingLabel(text: String, modifier: Modifier = Modifier, color: Color = Orbit.Text) {
-    Text(text, modifier, color = color, style = OrbitType.Button)
+    Text(hud(text), modifier, color = color, style = Orbit.pick(OrbitType.Button, OrbitType.RowTitle))
 }
 
 /** A readable secondary caption line. */

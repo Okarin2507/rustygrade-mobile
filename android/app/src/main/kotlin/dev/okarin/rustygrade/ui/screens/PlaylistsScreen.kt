@@ -51,6 +51,7 @@ import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 import kotlinx.coroutines.launch
 import uniffi.rustygrade_ffi.PlaylistInfo
 import uniffi.rustygrade_ffi.SmartPlaylistInfo
@@ -86,7 +87,7 @@ fun PlaylistsScreen() {
     fun withSmartIds(id: Long, then: (List<String>) -> Unit) {
         scope.launch {
             val ids = io { runCatching { env.engine.smartPlaylistTracks(id).map { it.id } }.getOrDefault(emptyList()) }
-            if (ids.isEmpty()) say("NO MATCHING TRACKS") else then(ids)
+            if (ids.isEmpty()) say(hud("NO MATCHING TRACKS")) else then(ids)
         }
     }
 
@@ -121,7 +122,7 @@ fun PlaylistsScreen() {
                     modifier = Modifier.enterOnce(enter, "favorites"),
                     lead = { IconBlock(OrbitIcons.Heartfilled, Orbit.Danger, RowTile, ticks = true) },
                     title = "Favorites",
-                    subtitle = pluralCount(likedCount, "TRACK", "TRACKS"),
+                    subtitle = hud(pluralCount(likedCount, "TRACK", "TRACKS")),
                     menu = {
                         PlaylistOverflow(expanded = favMenu, onOpen = { favMenu = true }, onDismiss = { favMenu = false }) {
                             MenuItem("PLAY", enabled = likedIds.isNotEmpty()) { favMenu = false; env.playback.playTracks(likedIds, null) }
@@ -135,7 +136,7 @@ fun PlaylistsScreen() {
                 SectionHeader("PLAYLISTS", onNew = { naming = true })
             }
             if (playlists.isEmpty()) {
-                item(key = "empty-playlists", contentType = "hint") { Hint("NO PLAYLISTS YET · TAP NEW TO CREATE ONE") }
+                item(key = "empty-playlists", contentType = "hint") { Hint(hud("NO PLAYLISTS YET · TAP NEW TO CREATE ONE")) }
             } else {
                 items(playlists, key = { "pl-${it.id}" }, contentType = { "playlist" }) { playlist ->
                     PlaylistRow(
@@ -143,8 +144,8 @@ fun PlaylistsScreen() {
                         modifier = Modifier.enterOnce(enter, "pl-${playlist.id}"),
                         onPlay = { env.playback.playTracks(playlist.trackIds, null) },
                         onShuffle = { env.playback.playTracksShuffled(playlist.trackIds) },
-                        onPlayNext = { env.playback.playNext(playlist.trackIds); say("PLAYS NEXT") },
-                        onEnqueue = { env.playback.enqueue(playlist.trackIds); say("ADDED TO QUEUE") },
+                        onPlayNext = { env.playback.playNext(playlist.trackIds); say(hud("PLAYS NEXT")) },
+                        onEnqueue = { env.playback.enqueue(playlist.trackIds); say(hud("ADDED TO QUEUE")) },
                         onRename = { renaming = playlist },
                         onDelete = { deletingCustom = playlist },
                     )
@@ -155,7 +156,7 @@ fun PlaylistsScreen() {
                 SectionHeader("SMART PLAYLISTS", onNew = { env.nav.push(Route.SmartEditor(0)) })
             }
             if (smart.isEmpty()) {
-                item(key = "empty-smart", contentType = "hint") { Hint("NO SMART PLAYLISTS · RULES BUILD THEM FROM YOUR LIBRARY") }
+                item(key = "empty-smart", contentType = "hint") { Hint(hud("NO SMART PLAYLISTS · RULES BUILD THEM FROM YOUR LIBRARY")) }
             } else {
                 items(smart, key = { "sm-${it.id}" }, contentType = { "playlist" }) { playlist ->
                     SmartRow(
@@ -201,7 +202,7 @@ fun PlaylistsScreen() {
 
     deletingCustom?.let { pl ->
         ConfirmDialog(
-            message = "DELETE \"${pl.name}\"? THIS CANNOT BE UNDONE.",
+            message = hud("DELETE \"") + pl.name + hud("\"? THIS CANNOT BE UNDONE."),
             confirmLabel = "DELETE",
             onConfirm = {
                 deletingCustom = null
@@ -213,7 +214,7 @@ fun PlaylistsScreen() {
 
     deletingSmart?.let { sm ->
         ConfirmDialog(
-            message = "DELETE \"${sm.name}\"? THIS CANNOT BE UNDONE.",
+            message = hud("DELETE \"") + sm.name + hud("\"? THIS CANNOT BE UNDONE."),
             confirmLabel = "DELETE",
             onConfirm = {
                 deletingSmart = null
@@ -264,7 +265,7 @@ private fun PlaylistRow(
         modifier = modifier,
         lead = { FramedCover(playlist.coverPath, RowTile) },
         title = playlist.name,
-        subtitle = pluralCount(playlist.trackIds.size, "TRACK", "TRACKS"),
+        subtitle = hud(pluralCount(playlist.trackIds.size, "TRACK", "TRACKS")),
         menu = {
             PlaylistOverflow(expanded = menu, onOpen = { menu = true }, onDismiss = { menu = false }) {
                 MenuItem("PLAY", enabled = hasTracks) { menu = false; onPlay() }
@@ -296,7 +297,7 @@ private fun SmartRow(
         modifier = modifier,
         lead = { IconBlock(OrbitIcons.Filter, Orbit.Gold, RowTile, ticks = true) },
         title = playlist.name,
-        subtitle = "$mode · $rules ${if (rules == 1) "RULE" else "RULES"}",
+        subtitle = hud("$mode · $rules ${if (rules == 1) "RULE" else "RULES"}"),
         menu = {
             PlaylistOverflow(expanded = menu, onOpen = { menu = true }, onDismiss = { menu = false }) {
                 MenuItem("PLAY") { menu = false; onPlay() }
@@ -363,7 +364,7 @@ private fun PlaylistOverflow(
         ) {
             Icon(OrbitIcons.More, "Playlist actions", tint = Orbit.TextDim, modifier = Modifier.size(Dimens.IconMd))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, containerColor = Orbit.Raised) {
+        DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, containerColor = Orbit.Raised, shape = Orbit.shapes.menu) {
             content()
         }
     }
@@ -374,7 +375,7 @@ private fun MenuItem(label: String, enabled: Boolean = true, danger: Boolean = f
     DropdownMenuItem(
         text = {
             Text(
-                label,
+                hud(label),
                 color = when {
                     !enabled -> Orbit.TextMute
                     danger -> Orbit.Danger

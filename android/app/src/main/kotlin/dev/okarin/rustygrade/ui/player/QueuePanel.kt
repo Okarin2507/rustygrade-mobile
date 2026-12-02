@@ -3,6 +3,7 @@ package dev.okarin.rustygrade.ui.player
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,6 +64,7 @@ import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import kotlinx.coroutines.CancellationException
@@ -96,7 +98,7 @@ fun QueuePanel(modifier: Modifier = Modifier, active: Boolean = true) {
     val state by PlaybackHub.state.collectAsStateWithLifecycle()
     val s = state
     if (s == null || s.queueLen == 0u) {
-        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyMessage("QUEUE IS EMPTY") }
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyMessage(hud("QUEUE IS EMPTY")) }
     } else {
         QueueContent(s, active, modifier)
     }
@@ -239,14 +241,14 @@ private fun QueueContent(s: PlayerState, active: Boolean, modifier: Modifier) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    "QUEUE · ${currentIndex + 1} / $total",
+                    hud("QUEUE") + " · ${currentIndex + 1} / $total",
                     color = Orbit.TextDim,
                     style = OrbitType.Section,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (handLen > 0) {
-                    Text("$handLen QUEUED BY HAND", color = Orbit.Gold, style = OrbitType.Badge, maxLines = 1)
+                    Text("$handLen " + hud("QUEUED BY HAND"), color = Orbit.Gold, style = OrbitType.Badge, maxLines = 1)
                 }
             }
             IconTap(OrbitIcons.Trash, "Clear queue", Orbit.Danger, iconSize = Dimens.IconM) { showClear = true }
@@ -256,12 +258,13 @@ private fun QueueContent(s: PlayerState, active: Boolean, modifier: Modifier) {
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(Orbit.Void.withAlpha(Alpha.Scrim))
-                .border(BorderStroke(Dimens.Stroke, Orbit.LineSoft)),
+                .clip(Orbit.shapes.panel)
+                .background(Orbit.Void.withAlpha(Alpha.Scrim), Orbit.shapes.panel)
+                .border(BorderStroke(Dimens.Stroke, Orbit.outline(Orbit.LineSoft)), Orbit.shapes.panel),
         ) {
             if (w.items.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("LOADING…", color = Orbit.TextDim, style = OrbitType.Section)
+                    Text(hud("LOADING…"), color = Orbit.TextDim, style = OrbitType.Section)
                 }
             } else {
                 LazyColumn(state = listState, modifier = Modifier.fillMaxSize().dragReorder(drag)) {
@@ -363,7 +366,7 @@ private fun QueueRow(
             )
             .height(RowHeight)
             .alpha(if (placeholder) Alpha.Faint else 1f)
-            .then(if (ghost) Modifier.background(Orbit.Raised).border(Dimens.Stroke, accent) else Modifier)
+            .then(if (ghost) Modifier.background(Orbit.Raised, Orbit.shapes.row).border(Dimens.Stroke, accent, Orbit.shapes.row) else Modifier)
             .drawBehind {
                 if (isCurrent) drawRect(accent.withAlpha(Alpha.Tint))
                 val hair = Dimens.Stroke.toPx()

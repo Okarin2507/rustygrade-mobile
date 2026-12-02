@@ -59,6 +59,8 @@ import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
 import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
+import dev.okarin.rustygrade.ui.theme.caps
+import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -113,14 +115,14 @@ fun LyricsPanel(track: TrackInfo, modifier: Modifier = Modifier, active: Boolean
     Box(modifier.fillMaxSize()) {
         when (val l = load) {
             LyricsLoad.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("LOADING…", color = Orbit.TextDim, style = OrbitType.Section)
+                Text(hud("LOADING…"), color = Orbit.TextDim, style = OrbitType.Section)
             }
             LyricsLoad.None -> Column(
                 Modifier.fillMaxSize().padding(horizontal = Space.Xxl),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(Space.M, Alignment.CenterVertically),
             ) {
-                EmptyMessage("NO LYRICS FOUND")
+                EmptyMessage(hud("NO LYRICS FOUND"))
                 OrbitButton(
                     "FETCH LYRICS ONLINE",
                     onClick = { showPicker = true },
@@ -141,14 +143,14 @@ fun LyricsPanel(track: TrackInfo, modifier: Modifier = Modifier, active: Boolean
                     horizontalArrangement = Arrangement.spacedBy(Space.Xs),
                 ) {
                     Text(
-                        "SRC: ${l.source.uppercase()}",
+                        hud("SRC: ") + caps(l.source),
                         color = Orbit.TextDim,
                         style = OrbitType.Hud,
                     )
                     Spacer(Modifier.weight(1f))
                     if (l.source.equals("CACHE", ignoreCase = true)) {
                         Text(
-                            "RESET",
+                            hud("RESET"),
                             modifier = Modifier
                                 .pressable(pressedScale = 0.94f) {
                                     scope.launch {
@@ -162,7 +164,7 @@ fun LyricsPanel(track: TrackInfo, modifier: Modifier = Modifier, active: Boolean
                         )
                     }
                     Text(
-                        "FETCH",
+                        hud("FETCH"),
                         modifier = Modifier
                             .pressable(pressedScale = 0.94f) { showPicker = true }
                             .touchLabel(),

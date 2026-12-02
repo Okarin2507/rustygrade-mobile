@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -71,6 +72,7 @@ import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -203,7 +205,7 @@ fun SearchScreen() {
                                 ResultRow(
                                     thumb = artist.thumbPath,
                                     title = artist.name,
-                                    subtitle = "${pluralCount(artist.albumCount, "ALBUM", "ALBUMS")} · ${pluralCount(artist.trackCount, "TRACK", "TRACKS")}",
+                                    subtitle = hud("${pluralCount(artist.albumCount, "ALBUM", "ALBUMS")} · ${pluralCount(artist.trackCount, "TRACK", "TRACKS")}"),
                                     onClick = { env.nav.push(Route.Artist(artist.name)) },
                                     modifier = Modifier.enterOnce(enter, "r:${artist.name}"),
                                 )
@@ -215,7 +217,7 @@ fun SearchScreen() {
                                 ResultRow(
                                     thumb = playlist.coverPath,
                                     title = playlist.name,
-                                    subtitle = pluralCount(playlist.trackIds.size, "TRACK", "TRACKS"),
+                                    subtitle = hud(pluralCount(playlist.trackIds.size, "TRACK", "TRACKS")),
                                     onClick = { env.nav.push(Route.Playlist(PlaylistKind.Custom(playlist.id))) },
                                     modifier = Modifier.enterOnce(enter, "pl:${playlist.id}"),
                                 )
@@ -225,7 +227,7 @@ fun SearchScreen() {
                                 ResultRow(
                                     lead = { IconBlock(OrbitIcons.Filter, Orbit.Gold, Dimens.SheetCover) },
                                     title = smart.name,
-                                    subtitle = "SMART · $mode · ${pluralCount(smart.rules.size, "RULE", "RULES")}",
+                                    subtitle = hud("SMART · $mode · ${pluralCount(smart.rules.size, "RULE", "RULES")}"),
                                     onClick = { env.nav.push(Route.Playlist(PlaylistKind.Smart(smart.id))) },
                                     modifier = Modifier.enterOnce(enter, "sm:${smart.id}"),
                                 )
@@ -252,7 +254,7 @@ fun SearchScreen() {
     sheetTrack?.let { TrackActionSheet(it, onDismiss = { sheetTrack = null }) }
 }
 
-private val GoldCursor = SolidColor(Orbit.Gold)
+private val GoldCursor get() = SolidColor(Orbit.Gold)
 
 @Composable
 private fun SearchField(query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) {
@@ -261,8 +263,9 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, onSearch
         Modifier
             .fillMaxWidth()
             .padding(horizontal = Space.Gutter, vertical = Space.Compact)
-            .background(Orbit.Panel)
-            .border(BorderStroke(Dimens.Stroke, if (focused) Orbit.Gold else Orbit.Line))
+            .clip(Orbit.shapes.field)
+            .background(Orbit.pick(Orbit.Panel, Orbit.Field), Orbit.shapes.field)
+            .border(BorderStroke(Dimens.Stroke, if (focused) Orbit.Gold else Orbit.Line), Orbit.shapes.field)
             .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -279,7 +282,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, onSearch
             decorator = TextFieldDecorator { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {
                     if (state.text.isEmpty()) {
-                        Text("SEARCH LIBRARY", color = Orbit.TextMute, style = OrbitType.Hud)
+                        Text(hud("SEARCH LIBRARY"), color = Orbit.TextMute, style = OrbitType.Hud)
                     }
                     inner()
                 }
@@ -307,15 +310,16 @@ private fun IdlePanel(kicker: String, line: String) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .background(Orbit.Panel)
-                .border(BorderStroke(Dimens.Stroke, Orbit.LineSoft))
+                .clip(Orbit.shapes.panel)
+                .background(Orbit.Panel, Orbit.shapes.panel)
+                .border(BorderStroke(Dimens.Stroke, Orbit.outline(Orbit.LineSoft)), Orbit.shapes.panel)
                 .padding(horizontal = Space.L, vertical = Space.Xxl),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Space.M),
         ) {
             Icon(OrbitIcons.Search, null, tint = Orbit.TextMute.withAlpha(Alpha.Border), modifier = Modifier.size(40.dp))
             Kicker(kicker)
-            Text(line, color = Orbit.TextDim, style = OrbitType.Hud, textAlign = TextAlign.Center)
+            Text(hud(line), color = Orbit.TextDim, style = OrbitType.Hud, textAlign = TextAlign.Center)
         }
         CornerBrackets(Modifier.matchParentSize(), length = Dimens.TickS)
     }

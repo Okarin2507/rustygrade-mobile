@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -86,6 +87,7 @@ import dev.okarin.rustygrade.ui.theme.Motion
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.orbitTween
 import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
 import dev.okarin.rustygrade.ui.theme.withAlpha
@@ -276,7 +278,8 @@ private fun ArtContent(track: TrackInfo, interactive: Boolean) {
             .aspectRatio(1f)
             .fillMaxSize()
             .graphicsLayer { translationX = animNudge }
-            .border(BorderStroke(Dimens.Stroke, Orbit.Line))
+            .border(BorderStroke(Dimens.Stroke, Orbit.outline(Orbit.Line)), Orbit.shapes.panel)
+            .clip(Orbit.shapes.panel)
             .semantics {
                 customActions = listOf(
                     CustomAccessibilityAction("Next track") { env.playback.next(); true },
@@ -311,7 +314,7 @@ private fun ArtContent(track: TrackInfo, interactive: Boolean) {
             ),
     ) {
         Cover(track.fullPath ?: track.thumbPath, Modifier.fillMaxSize(), bordered = false)
-        CornerBrackets(Modifier.matchParentSize())
+        if (!Orbit.isMaterial) CornerBrackets(Modifier.matchParentSize())
     }
 }
 
@@ -326,15 +329,19 @@ private fun TabChips(selected: PlayerTab, queueLen: UInt, onSelect: (PlayerTab) 
         PlayerTab.entries.forEach { t ->
             val active = t == selected
             val label = if (t == PlayerTab.Queue && queueLen > 0u) "QUEUE ($queueLen)" else t.label
+            // Material: the active tab is an ActiveContainer pill; Lonetrail: a dot and brighter text.
+            val pill = Orbit.isMaterial && active
             Row(
                 Modifier
                     .heightIn(min = Dimens.Touch)
+                    .clip(Orbit.shapes.control)
+                    .background(if (pill) Orbit.ActiveContainer else Color.Transparent)
                     .pressable(pressedScale = 0.95f, role = Role.Tab) { onSelect(t) }
-                    .padding(horizontal = Space.Xs, vertical = Space.Xs),
+                    .padding(horizontal = if (Orbit.isMaterial) Space.M else Space.Xs, vertical = Space.Xs),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.Xs),
             ) {
-                if (active) {
+                if (active && !Orbit.isMaterial) {
                     // Only the active chip reads the accent.
                     Box(
                         Modifier
@@ -344,8 +351,12 @@ private fun TabChips(selected: PlayerTab, queueLen: UInt, onSelect: (PlayerTab) 
                     )
                 }
                 Text(
-                    label,
-                    color = if (active) Orbit.Text else Orbit.TextDim,
+                    hud(label),
+                    color = when {
+                        pill -> Orbit.OnActiveContainer
+                        active -> Orbit.Text
+                        else -> Orbit.TextDim
+                    },
                     style = if (active) OrbitType.TabChipActive else OrbitType.TabChip,
                     maxLines = 1,
                 )
@@ -405,7 +416,7 @@ private fun TopBar(track: TrackInfo, onClose: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                "NOW PLAYING",
+                hud("NOW PLAYING"),
                 color = Orbit.TextDim,
                 style = OrbitType.Section,
                 maxLines = 1,
@@ -494,11 +505,11 @@ private fun Controls(
                 if (usbActive != null) {
                     BitPerfectGlyph()
                 } else {
-                    Text("SHARED OUTPUT", color = Orbit.TextDim, style = OrbitType.Badge, maxLines = 1)
+                    Text(hud("SHARED OUTPUT"), color = Orbit.TextDim, style = OrbitType.Badge, maxLines = 1)
                 }
-                if (hiRes) Text("HI-RES", color = Orbit.Gold, style = OrbitType.Badge, maxLines = 1)
+                if (hiRes) Text(hud("HI-RES"), color = Orbit.Gold, style = OrbitType.Badge, maxLines = 1)
                 if (track.qualityLabel.isNotBlank()) QualityPill(track.qualityLabel, accent = true)
-                if (crossfade) Text("XFADE", color = Orbit.Teal, style = OrbitType.Badge, maxLines = 1)
+                if (crossfade) Text(hud("XFADE"), color = Orbit.Teal, style = OrbitType.Badge, maxLines = 1)
             }
         }
         Spacer(Modifier.height(if (compact) Space.Xs else Space.S))

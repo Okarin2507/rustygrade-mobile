@@ -20,6 +20,8 @@ thiserror = "2.0"
 regex = "1.11"
 rayon = "1.10"
 lofty = "0.25"
+# 0.5 needs Rust 1.97 (MSRV here is 1.89). Keep the version of the desktop build: one seed, one scheme.
+material-colors = { version = "0.4", default-features = false, features = ["std"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 fast_image_resize = { version = "6.2", features = ["image"] }
 urlencoding = "2.1"

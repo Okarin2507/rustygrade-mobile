@@ -281,6 +281,10 @@ pub struct SettingsSnapshot {
     pub library_view: String,
     pub replay_gain: String,
     pub accent_from_cover: bool,
+    /// `"lonetrail"` or `"material"` (`UiTheme`).
+    pub ui_theme: String,
+    /// `"system"`, `"dark"` or `"light"` (`ColorScheme`).
+    pub color_scheme: String,
     pub crossfade_seconds: i32,
     pub eq_enabled: bool,
     pub eq_preset: String,

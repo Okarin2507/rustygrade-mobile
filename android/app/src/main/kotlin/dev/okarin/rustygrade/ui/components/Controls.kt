@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
@@ -27,6 +28,7 @@ import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import kotlin.math.max
 
@@ -38,16 +40,18 @@ fun OrbitChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val shape = Orbit.shapes.control
     Text(
-        label,
+        hud(label),
         modifier = modifier
             // A 44 dp touch target; the drawn pill stays centered inside it.
+            .clip(shape)
             .pressable(pressedScale = 0.95f, onClick = onClick)
             .minimumTouchTarget()
-            .border(BorderStroke(Dimens.Stroke, if (active) Orbit.Gold else Orbit.Line))
-            .background(if (active) Orbit.Gold.withAlpha(Alpha.Tint) else Orbit.Panel)
+            .border(BorderStroke(Dimens.Stroke, if (active) Orbit.ActiveBorder else Orbit.Line), shape)
+            .background(if (active) Orbit.ActiveContainer else Orbit.Panel, shape)
             .padding(horizontal = Dimens.RowGap, vertical = Space.M),
-        color = if (active) Orbit.Gold else Orbit.TextDim,
+        color = if (active) Orbit.OnActiveContainer else Orbit.TextDim,
         style = OrbitType.Chip,
         maxLines = 1,
     )
@@ -97,28 +101,32 @@ fun OrbitButton(
 ) {
     val fg = when {
         !enabled -> Orbit.TextMute
-        primary -> Orbit.Void
+        primary -> Orbit.OnPrimary
+        !danger && Orbit.isMaterial -> Orbit.Primary
         danger -> Orbit.Danger
         else -> Orbit.Text
     }
     val bg = when {
-        primary && enabled -> Orbit.Text
+        primary && enabled -> Orbit.Primary
         primary && !enabled -> Orbit.Card
         danger && enabled -> Orbit.Danger.withAlpha(Alpha.Wash)
+        Orbit.isMaterial -> Color.Transparent
         else -> Orbit.Panel
     }
     val borderColor = when {
-        primary && enabled -> Orbit.Text
+        primary && enabled -> Orbit.Primary
         primary && !enabled -> Orbit.LineSoft
         danger && enabled -> Orbit.Danger
         !enabled -> Orbit.LineSoft
         else -> Orbit.Line
     }
+    val shape = Orbit.shapes.control
     Row(
         modifier
             .heightIn(min = Dimens.Touch)
-            .background(bg)
-            .border(BorderStroke(Dimens.Stroke, borderColor))
+            .clip(shape)
+            .background(bg, shape)
+            .border(BorderStroke(Dimens.Stroke, borderColor), shape)
             .then(if (enabled) Modifier.pressable(onClick = onClick) else Modifier)
             .padding(horizontal = Dimens.RowGap, vertical = Dimens.RowPadV),
         horizontalArrangement = Arrangement.spacedBy(Space.S, Alignment.CenterHorizontally),
@@ -126,7 +134,7 @@ fun OrbitButton(
     ) {
         if (icon != null) Icon(icon, null, tint = fg, modifier = Modifier.size(Dimens.IconS))
         Text(
-            label,
+            hud(label),
             color = fg,
             style = OrbitType.Button,
             maxLines = 1,

@@ -1,45 +1,78 @@
 package dev.okarin.rustygrade.ui.theme
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import kotlin.math.pow
+import uniffi.rustygrade_ffi.MaterialSchemeInfo
 
-/** Orbit Terminal palette, adapted from `reference/theme.rs` for mobile contrast. */
+/**
+ * The color roles the UI is drawn with. Backed by snapshot state, so composition, layout and draw
+ * code that reads a role is redone when [OrbitTheme] switches themes; a value kept in a plain `val`
+ * or an unkeyed `remember` would go stale.
+ */
 object Orbit {
-    val Void = Color(0xFF08080A)
-    val Panel = Color(0xFF121215)
-    val PanelDeep = Color(0xFF0D0D10)
-    val Card = Color(0xFF17171B)
-    val Raised = Color(0xFF1D1D22)
-    val Hover = Color(0xFF28282F)
-    val Line = Color(0xFF34343C)
-    val LineSoft = Color(0xFF25252B)
-    val Teal = Color(0xFF4FD6BE)
+    var tokens: OrbitTokens by mutableStateOf(OrbitTokens.Lonetrail)
+        internal set
+
+    val isMaterial get() = tokens.isMaterial
+    val shapes get() = tokens.shapes
+
+    val Void get() = tokens.void
+    val Panel get() = tokens.panel
+    val PanelDeep get() = tokens.panelDeep
+    val Card get() = tokens.card
+    val Raised get() = tokens.raised
+    val Hover get() = tokens.hover
+    val Line get() = tokens.line
+    val LineSoft get() = tokens.lineSoft
+    val Teal get() = tokens.teal
 
     /** Terminal "online" LED green. */
-    val Green = Color(0xFF4ADE6B)
-    val Orange = Color(0xFFFF6B35)
-    val Gold = Color(0xFFE8C060)
-    val Text = Color(0xFFF2EFE8)
-    val TextDim = Color(0xFFB5B2AA)
-    val TextMute = Color(0xFF87847D)
-    val Danger = Color(0xFFEF5B5B)
+    val Green get() = tokens.green
+    val Orange get() = tokens.orange
+    val Gold get() = tokens.gold
+    val Text get() = tokens.text
+    val TextDim get() = tokens.textDim
+    val TextMute get() = tokens.textMute
+    val Danger get() = tokens.danger
+    val Caution get() = tokens.caution
+    val Primary get() = tokens.primary
+    val OnPrimary get() = tokens.onPrimary
+    val ActiveContainer get() = tokens.activeContainer
+    val OnActiveContainer get() = tokens.onActiveContainer
+    val ActiveBorder get() = tokens.activeBorder
+    val Field get() = tokens.field
+
+    /** [color] as the outline of a surface: Material separates surfaces by tone and draws none. */
+    fun outline(color: Color): Color = if (isMaterial) Color.Transparent else color
+
+    /** `lonetrail` or `material`, by the active theme. */
+    fun <T> pick(lonetrail: T, material: T): T = if (isMaterial) material else lonetrail
 
     /** Orbit's default accent / glow when there is no (colorful) cover. */
     val DefaultAccent = Color(0xFFFF6B35)
@@ -88,36 +121,138 @@ private val SquareShapes = Shapes(
     extraLarge = RoundedCornerShape(0),
 )
 
+private val MaterialTypography = Typography()
+private val MaterialShapes = Shapes()
+
+/** Whether the settings call for a dark UI. Lonetrail always is. */
+@Composable
+fun isDarkTheme(material: Boolean, colorScheme: String): Boolean =
+    if (!material) {
+        true
+    } else {
+        when (colorScheme) {
+            "dark" -> true
+            "light" -> false
+            else -> isSystemInDarkTheme()
+        }
+    }
+
+/**
+ * The app theme: Lonetrail, or Material 3 generated from the cover's accent ([seed], the Orbit seed
+ * when it is not [vivid]). A change fades the colors over 400 ms; shapes and type switch at once.
+ */
 @Composable
 fun OrbitTheme(
     accent: Color = Orbit.DefaultAccent,
     glow: Color = Orbit.DefaultGlow,
+    material: Boolean = false,
+    dark: Boolean = true,
+    seed: Color = accent,
+    vivid: Boolean = true,
+    motion: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val scheme = remember(accent) {
-        darkColorScheme(
-            primary = accent,
-            onPrimary = readableTextOn(accent),
-            secondary = Orbit.Teal,
-            onSecondary = Orbit.Void,
-            tertiary = Orbit.Gold,
-            background = Orbit.Void,
-            onBackground = Orbit.Text,
-            surface = Orbit.Panel,
-            onSurface = Orbit.Text,
-            surfaceVariant = Orbit.Card,
-            onSurfaceVariant = Orbit.TextDim,
-            surfaceContainer = Orbit.Raised,
-            surfaceContainerHigh = Orbit.Raised,
-            surfaceContainerHighest = Orbit.Hover,
-            outline = Orbit.Line,
-            outlineVariant = Orbit.LineSoft,
-            error = Orbit.Danger,
+    val info = remember(material, dark, seed, vivid) {
+        if (material) uniffi.rustygrade_ffi.materialScheme(seed.toRgb(), vivid, dark) else null
+    }
+    val target = remember(info) { info?.let(OrbitTokens::material) ?: OrbitTokens.Lonetrail }
+    // The first frame must not fade in from another theme.
+    val first = remember { mutableStateOf(true) }
+    if (first.value) {
+        Orbit.tokens = target
+        first.value = false
+    }
+    LaunchedEffect(target) {
+        val from = Orbit.tokens
+        if (from == target) return@LaunchedEffect
+        if (!motion) {
+            Orbit.tokens = target
+            return@LaunchedEffect
+        }
+        animate(0f, 1f, animationSpec = tween(Motion.AccentFadeMs, easing = Motion.Ease.CubicOut)) { t, _ ->
+            Orbit.tokens = OrbitTokens.blend(from, target, t)
+        }
+        Orbit.tokens = target
+    }
+
+    val tokens = Orbit.tokens
+    val uiAccent = if (tokens.isMaterial) tokens.primary else accent
+    val scheme = if (tokens.isMaterial && info != null) {
+        remember(info) { materialColors(info) }
+    } else {
+        remember(accent) {
+            val t = OrbitTokens.Lonetrail
+            darkColorScheme(
+                primary = accent,
+                onPrimary = readableTextOn(accent),
+                secondary = t.teal,
+                onSecondary = t.void,
+                tertiary = t.gold,
+                background = t.void,
+                onBackground = t.text,
+                surface = t.panel,
+                onSurface = t.text,
+                surfaceVariant = t.card,
+                onSurfaceVariant = t.textDim,
+                surfaceContainer = t.raised,
+                surfaceContainerHigh = t.raised,
+                surfaceContainerHighest = t.hover,
+                outline = t.line,
+                outlineVariant = t.lineSoft,
+                error = t.danger,
+            )
+        }
+    }
+    CompositionLocalProvider(LocalAccent provides uiAccent, LocalGlow provides glow) {
+        MaterialTheme(
+            colorScheme = scheme,
+            typography = if (tokens.isMaterial) MaterialTypography else OrbitTypography,
+            shapes = if (tokens.isMaterial) MaterialShapes else SquareShapes,
+            content = content,
         )
     }
-    CompositionLocalProvider(LocalAccent provides accent, LocalGlow provides glow) {
-        MaterialTheme(colorScheme = scheme, typography = OrbitTypography, shapes = SquareShapes, content = content)
-    }
+}
+
+private fun materialColors(s: MaterialSchemeInfo): ColorScheme {
+    fun c(rgb: UInt) = colorOfRgb(rgb.toLong())
+    val base = if (s.dark) darkColorScheme() else lightColorScheme()
+    return base.copy(
+        primary = c(s.primary),
+        onPrimary = c(s.onPrimary),
+        primaryContainer = c(s.primaryContainer),
+        onPrimaryContainer = c(s.onPrimaryContainer),
+        inversePrimary = c(s.inversePrimary),
+        secondary = c(s.secondary),
+        onSecondary = c(s.onSecondary),
+        secondaryContainer = c(s.secondaryContainer),
+        onSecondaryContainer = c(s.onSecondaryContainer),
+        tertiary = c(s.tertiary),
+        onTertiary = c(s.onTertiary),
+        tertiaryContainer = c(s.tertiaryContainer),
+        onTertiaryContainer = c(s.onTertiaryContainer),
+        error = c(s.error),
+        onError = c(s.onError),
+        errorContainer = c(s.errorContainer),
+        onErrorContainer = c(s.onErrorContainer),
+        background = c(s.surface),
+        onBackground = c(s.onSurface),
+        surface = c(s.surface),
+        onSurface = c(s.onSurface),
+        surfaceVariant = c(s.surfaceContainerHighest),
+        onSurfaceVariant = c(s.onSurfaceVariant),
+        surfaceTint = c(s.primary),
+        inverseSurface = c(s.inverseSurface),
+        inverseOnSurface = c(s.inverseOnSurface),
+        outline = c(s.outline),
+        outlineVariant = c(s.outlineVariant),
+        surfaceDim = c(s.surfaceDim),
+        surfaceBright = c(s.surfaceBright),
+        surfaceContainerLowest = c(s.surfaceContainerLowest),
+        surfaceContainerLow = c(s.surfaceContainerLow),
+        surfaceContainer = c(s.surfaceContainer),
+        surfaceContainerHigh = c(s.surfaceContainerHigh),
+        surfaceContainerHighest = c(s.surfaceContainerHighest),
+    )
 }
 
 /** 400 ms ease-out-cubic, the fade the desktop `AccentAnimator` uses between covers. */
@@ -129,6 +264,9 @@ fun Color.withAlpha(alpha: Float): Color = copy(alpha = alpha)
 
 /** `0xRRGGBB` from the Rust palette to an opaque [Color]. */
 fun colorOfRgb(rgb: Long): Color = Color(0xFF000000 or (rgb and 0xFFFFFF))
+
+/** `0xRRGGBB`, the form the Rust side takes. */
+fun Color.toRgb(): UInt = (toArgb() and 0xFFFFFF).toUInt()
 
 /** WCAG relative luminance of an sRGB color. */
 fun relativeLuminance(c: Color): Float {
@@ -144,10 +282,12 @@ fun contrastRatio(a: Color, b: Color): Float {
 }
 
 /** The text color (void or light) that reads better on [bg]. */
-fun readableTextOn(bg: Color): Color =
-    if (contrastRatio(bg, Orbit.Void) >= contrastRatio(bg, Orbit.Text)) Orbit.Void else Orbit.Text
+fun readableTextOn(bg: Color): Color {
+    val (dark, light) = OrbitTokens.Lonetrail.void to OrbitTokens.Lonetrail.text
+    return if (contrastRatio(bg, dark) >= contrastRatio(bg, light)) dark else light
+}
 
-/** Keeps [accent] when it meets [minContrast] on [bg]; otherwise lifts it toward [Orbit.Text]. */
+/** Keeps [accent] when it meets [minContrast] on [bg]; otherwise moves it toward [Orbit.Text]. */
 fun readableAccentOn(bg: Color, accent: Color, minContrast: Float = 4.5f): Color {
     if (contrastRatio(bg, accent) >= minContrast) return accent
     for (step in 1..10) {
@@ -160,10 +300,10 @@ fun readableAccentOn(bg: Color, accent: Color, minContrast: Float = 4.5f): Color
 /** [readableAccentOn] memoized per (bg, accent): the contrast search runs once per accent change. */
 @Composable
 fun rememberReadableAccentOn(bg: Color, accent: Color = LocalAccent.current): Color =
-    remember(bg, accent) { readableAccentOn(bg, accent) }
+    remember(bg, accent, Orbit.Text) { readableAccentOn(bg, accent) }
 
 /**
  * Hair spaces between the characters of a short static header (the desktop `tracked()`): wide HUD
  * labels. Never apply it to user metadata.
  */
-fun tracked(s: String): String = s.toList().joinToString(" ")
+fun tracked(s: String): String = if (Orbit.isMaterial) hud(s) else s.toList().joinToString(" ")

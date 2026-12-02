@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -109,6 +110,27 @@ fun OrbitSlider(
         val trackTop = (size.height - trackH) / 2f
         val fillW = usableW * fraction
 
+        if (Orbit.isMaterial) {
+            // Rounded track and a round thumb; the geometry (and so the gesture math) is unchanged.
+            val mTrackH = trackH * 1.5f
+            val mTop = (size.height - mTrackH) / 2f
+            val r = CornerRadius(mTrackH / 2f, mTrackH / 2f)
+            drawRoundRect(Orbit.ActiveContainer, Offset(trackLeft, mTop), Size(usableW, mTrackH), r)
+            if (fillW > 0f) drawRoundRect(accent, Offset(trackLeft, mTop), Size(fillW, mTrackH), r)
+            if (steps in 1..24) {
+                val segments = steps + 1
+                for (i in 0..segments) {
+                    val active = i / segments.toFloat() <= fraction + 0.001f
+                    drawCircle(
+                        if (active) Orbit.OnPrimary.copy(alpha = 0.6f) else accent.copy(alpha = 0.6f),
+                        radius = mTrackH / 4f,
+                        center = Offset(trackLeft + usableW * (i / segments.toFloat()), size.height / 2f),
+                    )
+                }
+            }
+            drawCircle(accent, radius = thumbW / 2f + pad, center = Offset(pad + fillW + thumbW / 2f, size.height / 2f))
+            return@Canvas
+        }
         drawRect(Orbit.Line, Offset(trackLeft, trackTop), Size(usableW, trackH))
         drawRect(accent, Offset(trackLeft, trackTop), Size(fillW, trackH))
         if (steps in 1..24) {

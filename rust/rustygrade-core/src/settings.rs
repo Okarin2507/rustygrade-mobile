@@ -28,6 +28,10 @@ pub struct AppSettings {
     pub scan_on_startup: bool,
     pub auto_replay_gain: bool,
     pub accent_from_cover: bool,
+    /// `"lonetrail"` or `"material"` (same key and values as the desktop build).
+    pub ui_theme: String,
+    /// `"system"`, `"dark"` or `"light"`; only Material uses it.
+    pub color_scheme: String,
     pub library_view: String,
     pub artwork_itunes: bool,
     pub artwork_deezer: bool,
@@ -51,6 +55,8 @@ impl Default for AppSettings {
             scan_on_startup: false,
             auto_replay_gain: false,
             accent_from_cover: true,
+            ui_theme: "lonetrail".to_owned(),
+            color_scheme: "system".to_owned(),
             library_view: "albums".to_owned(),
             artwork_itunes: true,
             artwork_deezer: true,
@@ -113,6 +119,20 @@ pub fn normalize_replay_gain(mode: &str) -> &'static str {
         "track" => "track",
         "album" => "album",
         _ => "no",
+    }
+}
+
+/// `"material"`; anything else is `"lonetrail"`.
+pub fn normalize_ui_theme(theme: &str) -> &'static str {
+    if theme == "material" { "material" } else { "lonetrail" }
+}
+
+/// `"dark"` / `"light"`; anything else is `"system"`.
+pub fn normalize_color_scheme(scheme: &str) -> &'static str {
+    match scheme {
+        "dark" => "dark",
+        "light" => "light",
+        _ => "system",
     }
 }
 
@@ -225,6 +245,16 @@ impl AppSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn theme_settings_default_and_normalize() {
+        let old = AppSettings::parse_lenient(r#"{"Volume":0.4}"#).unwrap();
+        assert_eq!((old.ui_theme.as_str(), old.color_scheme.as_str()), ("lonetrail", "system"));
+        let desktop = AppSettings::parse_lenient(r#"{"UiTheme":"material","ColorScheme":"light"}"#).unwrap();
+        assert_eq!((desktop.ui_theme.as_str(), desktop.color_scheme.as_str()), ("material", "light"));
+        assert_eq!(normalize_ui_theme("neon"), "lonetrail");
+        assert_eq!(normalize_color_scheme("sepia"), "system");
+    }
 
     #[test]
     fn one_bad_field_falls_back_without_resetting_the_rest() {

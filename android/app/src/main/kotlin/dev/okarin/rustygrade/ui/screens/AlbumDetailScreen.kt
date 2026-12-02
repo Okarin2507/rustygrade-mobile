@@ -27,10 +27,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -178,7 +178,7 @@ fun AlbumDetailScreen(key: String) {
     if (albumMenu) {
         ModalBottomSheet(
             onDismissRequest = { albumMenu = false },
-            shape = RectangleShape,
+            shape = Orbit.shapes.sheet,
             containerColor = Orbit.PanelDeep,
             contentColor = Orbit.Text,
             dragHandle = { BottomSheetDefaults.DragHandle(color = Orbit.Line) },
@@ -198,19 +198,19 @@ fun AlbumDetailScreen(key: String) {
                 Divider()
                 if (pickingPlaylist) {
                     PlaylistPicker(trackIds = trackIds) { name ->
-                        say("ADDED ALBUM TO $name")
+                        say(hud("ADDED ALBUM TO ") + name)
                         albumMenu = false
                     }
                 } else {
                     val actions = listOf(
                         SheetAction("PLAY NEXT", OrbitIcons.Playnext, enabled = trackIds.isNotEmpty()) {
                             env.playback.playNext(trackIds)
-                            say("PLAYS NEXT")
+                            say(hud("PLAYS NEXT"))
                             albumMenu = false
                         },
                         SheetAction("ADD TO QUEUE", OrbitIcons.Listmusic, enabled = trackIds.isNotEmpty()) {
                             env.playback.enqueue(trackIds)
-                            say("ADDED TO QUEUE")
+                            say(hud("ADDED TO QUEUE"))
                             albumMenu = false
                         },
                         SheetAction("ADD TO PLAYLIST", OrbitIcons.Plus, enabled = trackIds.isNotEmpty()) {
@@ -226,7 +226,7 @@ fun AlbumDetailScreen(key: String) {
                         },
                         SheetAction("SCAN REPLAYGAIN", OrbitIcons.Sliders, enabled = trackIds.isNotEmpty()) {
                             albumMenu = false
-                            say("SCANNING REPLAYGAIN…")
+                            say(hud("SCANNING REPLAYGAIN…"))
                             env.library.scanAlbumReplayGain(key) { msg -> say(msg) }
                         },
                         SheetAction("REMOVE FROM LIBRARY", OrbitIcons.Trash, danger = true) {
@@ -260,9 +260,9 @@ fun AlbumDetailScreen(key: String) {
                     }
                     if (ok) {
                         env.library.reload()
-                        say("COVER APPLIED")
+                        say(hud("COVER APPLIED"))
                     } else {
-                        say("COULD NOT APPLY COVER")
+                        say(hud("COULD NOT APPLY COVER"))
                     }
                 }
             },
@@ -271,7 +271,7 @@ fun AlbumDetailScreen(key: String) {
 
     if (confirmDelete) {
         ConfirmDialog(
-            message = "REMOVE \"${album.name}\" FROM THE LIBRARY? THE MUSIC FILES ARE NOT DELETED.",
+            message = hud("REMOVE \"") + album.name + hud("\" FROM THE LIBRARY? THE MUSIC FILES ARE NOT DELETED."),
             confirmLabel = "DELETE",
             onConfirm = {
                 confirmDelete = false

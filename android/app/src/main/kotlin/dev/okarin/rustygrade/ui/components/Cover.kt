@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import coil3.compose.AsyncImage
@@ -24,9 +25,11 @@ import java.io.File
 fun Cover(path: String?, modifier: Modifier = Modifier, size: Dp? = null, bordered: Boolean = true) {
     val file = remember(path) { path?.let(::File) }
     val sized = if (size != null) modifier.size(size) else modifier
+    val shape = Orbit.shapes.cover
     val base = sized
-        .background(Orbit.Card)
-        .then(if (bordered) Modifier.border(BorderStroke(Dimens.Stroke, Orbit.LineSoft)) else Modifier)
+        .clip(shape)
+        .background(Orbit.Card, shape)
+        .then(if (bordered) Modifier.border(BorderStroke(Dimens.Stroke, Orbit.outline(Orbit.LineSoft)), shape) else Modifier)
     if (file == null) {
         Box(base, contentAlignment = Alignment.Center) {
             Icon(OrbitIcons.Disc, null, tint = Orbit.TextMute, modifier = Modifier.fillMaxSize(0.4f))

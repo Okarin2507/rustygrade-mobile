@@ -19,6 +19,7 @@ pub mod settings;
 pub mod smart;
 pub mod stats;
 pub mod tag_writer;
+pub mod ui_scheme;
 
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod testing;
@@ -67,3 +68,4 @@ pub use settings::{
 pub use smart::{Codecs, SmartField, SmartPlaylists};
 pub use stats::{PlayStat, PlayStats};
 pub use tag_writer::{TagEdit, TagWriter};
+pub use ui_scheme::{MaterialScheme, material_scheme, scheme_seed};

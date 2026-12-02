@@ -53,7 +53,9 @@ import dev.okarin.rustygrade.ui.nav.Route
 import dev.okarin.rustygrade.ui.nav.TagTarget
 import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
+import androidx.compose.ui.draw.clip
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 
 /**
  * Edit the tags (and cover) of one track or of every track of an album. Only fields the user
@@ -157,7 +159,7 @@ private fun TagEditorBody(
             verticalArrangement = Arrangement.spacedBy(Dimens.RowGap),
         ) {
             Caption(
-                if (albumMode) "${pluralCount(tracks.size, "TRACK", "TRACKS")} · Changed fields apply to all tracks." else tracks[0].title,
+                if (albumMode) hud(pluralCount(tracks.size, "TRACK", "TRACKS")) + " · Changed fields apply to all tracks." else tracks[0].title,
                 color = Orbit.TextDim,
             )
 
@@ -168,7 +170,11 @@ private fun TagEditorBody(
                     vm.removeCover -> Cover(null, size = 112.dp)
                     preview != null -> AsyncImage(
                         preview, null,
-                        Modifier.size(112.dp).background(Orbit.Card).border(BorderStroke(Dimens.Stroke, Orbit.Line)),
+                        Modifier
+                            .size(112.dp)
+                            .clip(Orbit.shapes.cover)
+                            .background(Orbit.Card, Orbit.shapes.cover)
+                            .border(BorderStroke(Dimens.Stroke, Orbit.outline(Orbit.Line)), Orbit.shapes.cover),
                         contentScale = ContentScale.Crop,
                     )
                     else -> Cover(data.coverPath, size = 112.dp)
@@ -196,8 +202,8 @@ private fun TagEditorBody(
                         enabled = !vm.saving && !vm.pickingCover && !vm.removeCover && (data.coverPath != null || vm.coverFile != null),
                     )
                     when {
-                        vm.removeCover -> Caption("Cover will be removed.", color = Orbit.Gold)
-                        vm.coverFile != null -> Caption("New cover selected.", color = Orbit.Gold)
+                        vm.removeCover -> Caption("Cover will be removed.", color = Orbit.Caution)
+                        vm.coverFile != null -> Caption("New cover selected.", color = Orbit.Caution)
                     }
                     Caption("Cover changes apply to every track being edited.")
                 }
@@ -240,10 +246,10 @@ private fun TagEditorBody(
             if (touchesPlaying) Caption("Playback pauses while tags are written.")
 
             // Status.
-            if (vm.saving) Caption("SAVING ${vm.progress}/${tracks.size}", color = Orbit.Gold)
+            if (vm.saving) Caption(hud("SAVING ${vm.progress}/${tracks.size}"), color = Orbit.Caution)
             vm.error?.let { Caption(it, color = Orbit.Danger) }
             vm.updated?.let { n ->
-                if (n > 0) Caption("${pluralCount(n, "TRACK", "TRACKS")} UPDATED", color = Orbit.Teal)
+                if (n > 0) Caption(hud("${pluralCount(n, "TRACK", "TRACKS")} UPDATED"), color = Orbit.Teal)
             }
             vm.failures.forEach { (track, message) ->
                 Caption("${track.title}: $message", color = Orbit.Danger)

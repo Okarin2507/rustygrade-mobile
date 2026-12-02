@@ -61,7 +61,7 @@ half4 main(float2 fragCoord) {
 @Composable
 fun PlayerBackdrop(coverPath: String?, fullyOpen: Boolean, modifier: Modifier = Modifier) {
     val glow = LocalGlow.current
-    val tint = remember(glow) { Brush.verticalGradient(0f to glow.withAlpha(Alpha.ArtGlow), 0.7f to Orbit.Void) }
+    val tint = remember(glow, Orbit.Void) { Brush.verticalGradient(0f to glow.withAlpha(Alpha.ArtGlow), 0.7f to Orbit.Void) }
     val coverFile = remember(coverPath) { coverPath?.let(::File) }
     Box(modifier.fillMaxSize().background(Orbit.Void)) {
         // Tint underneath, so a track without a cover still gets the accent colour.
@@ -73,18 +73,26 @@ fun PlayerBackdrop(coverPath: String?, fullyOpen: Boolean, modifier: Modifier = 
                 LegacyBlurredCover(coverPath)
             }
         }
-        Box(Modifier.fillMaxSize().background(BackdropScrim))
+        val scrim = remember(Orbit.Void) { backdropScrim() }
+        Box(Modifier.fillMaxSize().background(scrim))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) MovingGlow(fullyOpen)
     }
 }
 
-/** Darkens the cover blur towards the void; the title bar chrome sits on its top. */
-private val BackdropScrim = Brush.verticalGradient(
-    0f to Orbit.Void.withAlpha(Alpha.BackdropTop),
-    0.45f to Orbit.Void.withAlpha(Alpha.ScrimMid),
-    0.82f to Orbit.Void.withAlpha(Alpha.ScrimDeep),
-    1f to Orbit.Void,
-)
+/**
+ * Washes the cover blur towards the void (dark in Lonetrail and Material dark, light in Material
+ * light, where the player text is [Orbit.Text] on it); the title bar chrome sits on its top. Built
+ * from the current roles, so it is remembered per void color, never kept in a top-level value.
+ */
+private fun backdropScrim(): Brush {
+    val void = Orbit.Void
+    return Brush.verticalGradient(
+        0f to void.withAlpha(Alpha.BackdropTop),
+        0.45f to void.withAlpha(Alpha.ScrimMid),
+        0.82f to void.withAlpha(Alpha.ScrimDeep),
+        1f to void,
+    )
+}
 
 @Composable
 private fun LegacyBlurredCover(coverPath: String) {

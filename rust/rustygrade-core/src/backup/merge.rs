@@ -122,6 +122,8 @@ pub(super) fn merge_settings(dst: &mut AppSettings, src: AppSettings) {
     dst.scan_on_startup = src.scan_on_startup;
     dst.auto_replay_gain = src.auto_replay_gain;
     dst.accent_from_cover = src.accent_from_cover;
+    dst.ui_theme = crate::settings::normalize_ui_theme(&src.ui_theme).to_owned();
+    dst.color_scheme = crate::settings::normalize_color_scheme(&src.color_scheme).to_owned();
     dst.library_view = normalize_library_view(&src.library_view).to_owned();
     dst.artwork_itunes = src.artwork_itunes;
     dst.artwork_deezer = src.artwork_deezer;

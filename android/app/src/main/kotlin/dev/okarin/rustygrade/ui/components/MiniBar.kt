@@ -24,6 +24,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.geometry.Offset
@@ -94,9 +95,21 @@ fun MiniBar(onExpand: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier
             .fillMaxWidth()
-            .background(Orbit.Panel)
+            // Material: a floating rounded card; the gesture area below is the card itself.
+            .then(if (Orbit.isMaterial) Modifier.padding(horizontal = Space.S, vertical = Space.Xs) else Modifier)
+            .clip(Orbit.shapes.panel)
+            .background(Orbit.Panel, Orbit.shapes.panel)
             .drawBehind {
                 val rule = Size(size.width, Dimens.Rule.toPx())
+                if (Orbit.isMaterial) {
+                    if (env.nav.playerOpen) return@drawBehind
+                    val d = durationMs.value
+                    val f = if (d > 0) (positionMs.value.toFloat() / d).coerceIn(0f, 1f) else 0f
+                    val y = size.height - rule.height
+                    drawRect(Orbit.ActiveContainer, Offset(0f, y), rule)
+                    if (f > 0f) drawRect(Orbit.Primary, Offset(0f, y), Size(size.width * f, rule.height))
+                    return@drawBehind
+                }
                 drawRect(Orbit.LineSoft, Offset.Zero, rule)
                 if (env.nav.playerOpen) return@drawBehind
                 val d = durationMs.value

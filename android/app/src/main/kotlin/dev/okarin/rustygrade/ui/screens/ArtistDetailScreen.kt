@@ -22,6 +22,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,6 +46,7 @@ import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 import kotlinx.coroutines.launch
 import uniffi.rustygrade_ffi.ArtistDetail
 
@@ -94,7 +96,7 @@ fun ArtistDetailScreen(name: String) {
                 coverOverlay = {
                     // No portrait: a person glyph instead of the album disc the hero would draw.
                     if (artist.thumbPath == null) {
-                        Box(Modifier.matchParentSize().background(Orbit.Card), contentAlignment = Alignment.Center) {
+                        Box(Modifier.matchParentSize().clip(Orbit.shapes.cover).background(Orbit.Card), contentAlignment = Alignment.Center) {
                             Icon(OrbitIcons.User, null, tint = Orbit.TextMute, modifier = Modifier.fillMaxSize(0.4f))
                             CornerBrackets(Modifier.matchParentSize().padding(Space.S))
                         }
@@ -128,7 +130,7 @@ fun ArtistDetailScreen(name: String) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Dimens.RowGap),
                 ) {
-                    Box(Modifier.size(64.dp).border(BorderStroke(Dimens.Stroke, Orbit.Line))) {
+                    Box(Modifier.size(64.dp).border(BorderStroke(Dimens.Stroke, Orbit.outline(Orbit.Line)), Orbit.shapes.cover)) {
                         Cover(album.thumbPath, Modifier.fillMaxSize(), bordered = false)
                         CornerBrackets(Modifier.matchParentSize().padding(Space.Xs), length = Space.M)
                     }
@@ -141,10 +143,12 @@ fun ArtistDetailScreen(name: String) {
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            buildList {
-                                if (album.year > 0) add(album.year.toString())
-                                add(pluralCount(album.trackCount, "TRACK", "TRACKS"))
-                            }.joinToString(" · "),
+                            hud(
+                                buildList {
+                                    if (album.year > 0) add(album.year.toString())
+                                    add(pluralCount(album.trackCount, "TRACK", "TRACKS"))
+                                }.joinToString(" · "),
+                            ),
                             color = Orbit.TextDim,
                             style = OrbitType.Badge,
                         )

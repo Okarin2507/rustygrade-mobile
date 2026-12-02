@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -62,17 +63,29 @@ fun HexButton(
     val outline = if (playing) accent else rememberReadableAccentOn(Orbit.Panel, accent)
     // The scale sits before the clip so the whole hexagon (fill, outline and ripple) shrinks together.
     val source = remember { MutableInteractionSource() }
+    val material = Orbit.isMaterial
+    val shape = if (material) CircleShape else HexShape
     val base = modifier
         .size(size)
         .pressScale(source, pressedScale = PressedScale)
-        .clip(HexShape)
-        .let { if (playing) it.background(accent) else it.border(Dimens.Rule, outline, HexShape) }
+        .clip(shape)
+        .let {
+            when {
+                material -> it.background(Orbit.Primary)
+                playing -> it.background(accent)
+                else -> it.border(Dimens.Rule, outline, HexShape)
+            }
+        }
         .clickable(interactionSource = source, indication = LocalIndication.current, role = Role.Button, onClick = onClick)
     Box(base, contentAlignment = Alignment.Center) {
         Icon(
             if (playing) OrbitIcons.Pause else OrbitIcons.Play,
             contentDescription = if (playing) "Pause" else "Play",
-            tint = if (playing) readableTextOn(accent) else outline,
+            tint = when {
+                material -> Orbit.OnPrimary
+                playing -> readableTextOn(accent)
+                else -> outline
+            },
             modifier = Modifier.size(size * 0.42f),
         )
     }

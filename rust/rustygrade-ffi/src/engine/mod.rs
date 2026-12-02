@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use rustygrade_core::library::LibraryStore;
 use rustygrade_core::settings::{
     KEY_SAF_TREES, KEY_USB_BIT_PERFECT, KEY_USB_DSD_MODE, KEY_USB_KEEP_ALIVE, KEY_USB_WARMUP_MS, KEY_USE_MEDIA_STORE,
-    DEFAULT_USB_WARMUP_MS, MAX_USB_WARMUP_MS, normalize_replay_gain, normalize_usb_dsd_mode, sanitize_eq_gains,
+    DEFAULT_USB_WARMUP_MS, MAX_USB_WARMUP_MS, normalize_color_scheme, normalize_replay_gain,
+    normalize_ui_theme, normalize_usb_dsd_mode, sanitize_eq_gains,
 };
 use rustygrade_core::{
     Album, AppSettings, ArtistSummary, CollectionsStore, CoverPaths, FileOpener, LibrarySort,
@@ -450,6 +451,8 @@ impl RustygradeEngine {
             library_view: s.library_view,
             replay_gain: s.replay_gain,
             accent_from_cover: s.accent_from_cover,
+            ui_theme: normalize_ui_theme(&s.ui_theme).to_owned(),
+            color_scheme: normalize_color_scheme(&s.color_scheme).to_owned(),
             crossfade_seconds: s.crossfade_seconds,
             eq_enabled: s.eq_enabled,
             eq_preset: s.eq_preset,

@@ -26,6 +26,7 @@ import dev.okarin.rustygrade.ui.theme.LocalAccent
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 
 /**
  * Screen title row: the desktop `LIBRARY_DATA` heading (accent bar + tracked mono caps) or a back
@@ -55,12 +56,12 @@ fun ScreenHeader(
             ) {
                 Icon(OrbitIcons.Arrowleft, "Back", tint = Orbit.Text, modifier = Modifier.size(Dimens.IconM))
             }
-        } else {
+        } else if (!Orbit.isMaterial) {
             Box(Modifier.width(Dimens.TitleBarWidth).height(if (status != null) 30.dp else Dimens.TitleBarHeight).background(LocalAccent.current))
         }
         Column(Modifier.weight(1f)) {
             Text(
-                title.uppercase(),
+                if (Orbit.isMaterial) hud(title) else title.uppercase(),
                 color = Orbit.Text,
                 style = OrbitType.ScreenTitle,
                 maxLines = 1,
@@ -68,7 +69,7 @@ fun ScreenHeader(
             )
             if (status != null) {
                 Text(
-                    status.uppercase(),
+                    if (Orbit.isMaterial) hud(status) else status.uppercase(),
                     color = Orbit.Teal,
                     style = OrbitType.Kicker,
                     maxLines = 1,
@@ -85,7 +86,7 @@ fun ScreenHeader(
 fun EmptyMessage(text: String, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().padding(Space.Xxxl), contentAlignment = Alignment.Center) {
         Text(
-            text.uppercase(),
+            if (Orbit.isMaterial) hud(text) else text.uppercase(),
             color = Orbit.TextDim,
             style = OrbitType.Hud,
             textAlign = TextAlign.Center,

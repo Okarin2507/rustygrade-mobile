@@ -107,7 +107,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private var fetchJob: Job? = null
 
     /** Accent and glow for the whole UI: the playing cover's palette, or Orbit orange. */
-    data class AccentColors(val accent: Color = Orbit.DefaultAccent, val glow: Color = Orbit.DefaultGlow)
+    data class AccentColors(
+        val accent: Color = Orbit.DefaultAccent,
+        val glow: Color = Orbit.DefaultGlow,
+        /** False for grayscale covers: Material then uses the Orbit seed. */
+        val vivid: Boolean = true,
+    )
 
     private val _accent = MutableStateFlow(AccentColors())
     val accent: StateFlow<AccentColors> = _accent
@@ -146,7 +151,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 _accent.value = if (cover == null) AccentColors() else withContext(Dispatchers.IO) {
                     paletteCache.getOrPut(cover) {
                         val p = uniffi.rustygrade_ffi.coverPalette(cover)
-                        AccentColors(colorOfRgb(p.accent.toLong()), colorOfRgb(p.glow.toLong()))
+                        AccentColors(colorOfRgb(p.accent.toLong()), colorOfRgb(p.glow.toLong()), p.vivid)
                     }
                 }
             }
@@ -200,6 +205,10 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun setView(view: String) = mutate("Could not change the view") { engine.setLibraryView(view) }
 
     fun setAccentFromCover(enabled: Boolean) = mutate("Could not save the setting") { engine.setAccentFromCover(enabled) }
+
+    fun setUiTheme(theme: String) = mutate("Could not save the setting") { engine.setUiTheme(theme) }
+
+    fun setColorScheme(scheme: String) = mutate("Could not save the setting") { engine.setColorScheme(scheme) }
 
     fun setUseMediaStore(enabled: Boolean) = mutate("Could not save the setting") { engine.setUseMediaStore(enabled) }
 

@@ -28,6 +28,7 @@ import dev.okarin.rustygrade.ui.theme.LocalMotionEnabled
 import dev.okarin.rustygrade.ui.theme.Motion
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.isDarkTheme
 import dev.okarin.rustygrade.ui.theme.orbitTween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +48,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import dev.okarin.rustygrade.ui.theme.hud
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -135,7 +139,11 @@ fun OrbitApp(
         if (settings?.scanOnStartup == true && LibraryViewModel.claimStartupScan()) actions.scan()
     }
 
-    OrbitTheme(accent, glow) {
+    val material = settings?.uiTheme == "material"
+    val dark = isDarkTheme(material, settings?.colorScheme ?: "system")
+    SystemBarIcons(dark)
+
+    OrbitTheme(accent, glow, material, dark, target.accent, target.vivid, motionEnabled) {
         CompositionLocalProvider(
             LocalEnv provides env,
             dev.okarin.rustygrade.ui.components.LocalNowPlayingId provides nowPlayingId,
@@ -189,6 +197,19 @@ fun OrbitApp(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Status and navigation bar icons: light on a dark UI, dark on a light one. */
+@Composable
+private fun SystemBarIcons(dark: Boolean) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(view, dark) {
+        val window = (view.context as? android.app.Activity)?.window ?: return@LaunchedEffect
+        androidx.core.view.WindowCompat.getInsetsController(window, view).run {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
         }
     }
 }
@@ -260,26 +281,29 @@ private fun BottomNav(nav: NavState) {
         animationSpec = orbitTween(Motion.ScreenMs, motion),
         label = "tab-indicator",
     )
+    val material = Orbit.isMaterial
     Column(Modifier.fillMaxWidth().background(Orbit.PanelDeep).navigationBarsPadding()) {
-        Divider()
-        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-        BoxWithConstraints(Modifier.fillMaxWidth().height(Dimens.Rule)) {
-            val slot = maxWidth / tabs.size
-            Box(
-                Modifier
-                    // Read in the layout phase: the slide does not recompose the nav every frame.
-                    .offset {
-                        val x = (slot.toPx() * indicator).roundToInt()
-                        IntOffset(if (rtl) -x else x, 0)
-                    }
-                    .width(slot)
-                    .fillMaxHeight()
-                    .padding(horizontal = Space.Xl)
-                    .background(accent),
-            )
+        if (!material) {
+            Divider()
+            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+            BoxWithConstraints(Modifier.fillMaxWidth().height(Dimens.Rule)) {
+                val slot = maxWidth / tabs.size
+                Box(
+                    Modifier
+                        // Read in the layout phase: the slide does not recompose the nav every frame.
+                        .offset {
+                            val x = (slot.toPx() * indicator).roundToInt()
+                            IntOffset(if (rtl) -x else x, 0)
+                        }
+                        .width(slot)
+                        .fillMaxHeight()
+                        .padding(horizontal = Space.Xl)
+                        .background(accent),
+                )
+            }
         }
         Row(
-            Modifier.fillMaxWidth().height(Dimens.NavBarHeight - Dimens.Rule).selectableGroup(),
+            Modifier.fillMaxWidth().height(if (material) 72.dp else Dimens.NavBarHeight - Dimens.Rule).selectableGroup(),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             tabs.forEach { tab ->
@@ -291,7 +315,7 @@ private fun BottomNav(nav: NavState) {
                     Tab.Settings -> OrbitIcons.Sliders
                 }
                 val tint by animateColorAsState(
-                    if (active) activeIconTint else Orbit.TextDim,
+                    if (active) (if (material) Orbit.OnActiveContainer else activeIconTint) else Orbit.TextDim,
                     orbitTween(Motion.HoverMs, motion),
                     label = "tab-tint",
                 )
@@ -300,7 +324,12 @@ private fun BottomNav(nav: NavState) {
                     orbitTween(Motion.HoverMs, motion),
                     label = "tab-label",
                 )
-                val lift by animateFloatAsState(if (active) 1f else 0f, orbitTween(Motion.ScreenMs, motion), label = "tab-lift")
+                val lift by animateFloatAsState(if (active && !material) 1f else 0f, orbitTween(Motion.ScreenMs, motion), label = "tab-lift")
+                val pill by animateColorAsState(
+                    if (active) Orbit.ActiveContainer else Orbit.ActiveContainer.copy(alpha = 0f),
+                    orbitTween(Motion.HoverMs, motion),
+                    label = "tab-pill",
+                )
                 Column(
                     Modifier.weight(1f).fillMaxSize().selectable(
                         selected = active,
@@ -311,21 +340,30 @@ private fun BottomNav(nav: NavState) {
                     verticalArrangement = Arrangement.spacedBy(Space.Xs, Alignment.CenterVertically),
                 ) {
                     // The label right below names the tab; a second description would be read twice.
-                    Icon(
-                        icon,
-                        null,
-                        tint = tint,
-                        modifier = Modifier
-                            .size(21.dp)
-                            .graphicsLayer {
-                                val s = 1f + 0.08f * lift
-                                scaleX = s
-                                scaleY = s
-                                translationY = -Space.Hair.toPx() * lift
-                            },
-                    )
+                    if (material) {
+                        Box(
+                            Modifier.size(width = 64.dp, height = 32.dp).clip(CircleShape).background(pill, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(icon, null, tint = tint, modifier = Modifier.size(24.dp))
+                        }
+                    } else {
+                        Icon(
+                            icon,
+                            null,
+                            tint = tint,
+                            modifier = Modifier
+                                .size(21.dp)
+                                .graphicsLayer {
+                                    val s = 1f + 0.08f * lift
+                                    scaleX = s
+                                    scaleY = s
+                                    translationY = -Space.Hair.toPx() * lift
+                                },
+                        )
+                    }
                     Text(
-                        tab.label,
+                        hud(tab.label),
                         color = labelColor,
                         style = if (active) OrbitType.NavLabelActive else OrbitType.NavLabel,
                         maxLines = 1,

@@ -39,7 +39,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -65,6 +65,8 @@ import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
+import dev.okarin.rustygrade.ui.theme.label
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -115,7 +117,7 @@ fun SettingsScreen() {
                         caption = "Auto-scan EBU R128 on new tracks.",
                     )
                     if (s.safTrees.isEmpty()) {
-                        Caption("NO FOLDERS ADDED")
+                        Caption(hud("NO FOLDERS ADDED"))
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(Space.Xs)) {
                             s.safTrees.forEach { uri ->
@@ -148,6 +150,26 @@ fun SettingsScreen() {
             SettingsPanel("APPEARANCE") {
                 val s = settings
                 if (s != null) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.Xs)) {
+                        SettingLabel("THEME")
+                        Caption("Lonetrail is the dark Orbit look. Material follows Material 3, colored from the cover.")
+                        Row(horizontalArrangement = Arrangement.spacedBy(Space.Compact)) {
+                            OrbitChip("LONETRAIL", s.uiTheme != "material", { env.library.setUiTheme("lonetrail") })
+                            OrbitChip("MATERIAL", s.uiTheme == "material", { env.library.setUiTheme("material") })
+                        }
+                    }
+                    Divider()
+                    if (s.uiTheme == "material") {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.Xs)) {
+                            SettingLabel("LIGHT / DARK")
+                            Row(horizontalArrangement = Arrangement.spacedBy(Space.Compact)) {
+                                OrbitChip("SYSTEM", s.colorScheme != "light" && s.colorScheme != "dark", { env.library.setColorScheme("system") })
+                                OrbitChip("LIGHT", s.colorScheme == "light", { env.library.setColorScheme("light") })
+                                OrbitChip("DARK", s.colorScheme == "dark", { env.library.setColorScheme("dark") })
+                            }
+                        }
+                        Divider()
+                    }
                     ToggleRow(
                         "DYNAMIC COVER ACCENT",
                         s.accentFromCover,
@@ -186,15 +208,15 @@ fun SettingsScreen() {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
                     Text(
                         buildAnnotatedString {
-                            withStyle(SpanStyle(color = Orbit.Text, fontWeight = FontWeight.Bold)) { append("RUSTYGRADE") }
-                            withStyle(SpanStyle(color = Orbit.TextMute)) { append(" // ") }
-                            withStyle(SpanStyle(color = Orbit.Teal)) { append("VER $coreVer") }
+                            withStyle(SpanStyle(color = Orbit.Text, fontWeight = FontWeight.Bold)) { append(hud("RUSTYGRADE")) }
+                            withStyle(SpanStyle(color = Orbit.TextMute)) { append(Orbit.pick(" // ", " · ")) }
+                            withStyle(SpanStyle(color = Orbit.Teal)) { append(hud("VER $coreVer")) }
                         },
                         style = OrbitType.Hud,
                     )
                     SpectrumBar()
                 }
-                Caption("APP VERSION $appVersion")
+                Caption(hud("APP VERSION $appVersion"))
             }
             Spacer(Modifier.height(Space.S))
         }
@@ -275,12 +297,13 @@ private fun FetchAnalyzePanel() {
             FetchUi.Idle -> Unit
             is FetchUi.Running -> {
                 val progress = if (f.total > 0) "${f.done}/${f.total}" else "…"
-                val extra = if (f.kind != "REPLAYGAIN" && f.total > 0) " // ${f.found} FOUND" else ""
-                val detail = if (f.detail.isNotBlank()) " // ${f.detail}" else ""
-                Caption("${f.kind} // $progress$extra$detail", color = Orbit.Gold)
+                val sep = Orbit.pick(" // ", " · ")
+                val extra = if (f.kind != "REPLAYGAIN" && f.total > 0) sep + hud("${f.found} FOUND") else ""
+                val detail = if (f.detail.isNotBlank()) "$sep${f.detail}" else ""
+                Caption("${hud(f.kind)}$sep$progress$extra$detail", color = Orbit.Caution)
             }
-            is FetchUi.Done -> Caption("DONE // ${f.message}", color = Orbit.Teal)
-            is FetchUi.Failed -> Caption("FAILED // ${f.message}", color = Orbit.Danger)
+            is FetchUi.Done -> Caption("${hud("DONE")}${Orbit.pick(" // ", " · ")}${f.message}", color = Orbit.Teal)
+            is FetchUi.Failed -> Caption("${hud("FAILED")}${Orbit.pick(" // ", " · ")}${f.message}", color = Orbit.Danger)
         }
     }
 }
@@ -314,7 +337,7 @@ private fun BackupSyncPanel() {
     SettingsPanel("BACKUP_&_SYNC") {
         Caption("Export or import playlists, stats, and settings (.zip).")
         if (library?.trackCount == 0u) {
-            Caption("Imported paths remap automatically after scanning.", color = Orbit.Gold)
+            Caption("Imported paths remap automatically after scanning.", color = Orbit.Caution)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
             OrbitChip("MERGE", !replaceMode, { if (!busy) replaceMode = false })
@@ -333,7 +356,7 @@ private fun BackupSyncPanel() {
             horizontalArrangement = Arrangement.spacedBy(Space.S),
         ) {
             Text(
-                "ADVANCED: DESKTOP MUSIC ROOT",
+                hud("ADVANCED: DESKTOP MUSIC ROOT"),
                 modifier = Modifier.weight(1f),
                 color = Orbit.TextDim,
                 style = OrbitType.Kicker,
@@ -378,7 +401,7 @@ private fun BackupSyncPanel() {
         }
         when (val b = backupUi) {
             BackupUi.Idle -> Unit
-            BackupUi.Busy -> Caption("PROCESSING BACKUP...", color = Orbit.Gold)
+            BackupUi.Busy -> Caption(hud("PROCESSING BACKUP..."), color = Orbit.Caution)
             is BackupUi.Done -> Caption(b.message, color = Orbit.Teal)
             is BackupUi.Failed -> Caption(b.message, color = Orbit.Danger)
         }
@@ -386,22 +409,22 @@ private fun BackupSyncPanel() {
 
     pendingReplace?.let { pending ->
         val p = pending.preview
-        val title = if (p.isSinglePlaylistExport) "SINGLE PLAYLIST ARCHIVE" else "WARNING"
+        val title = hud(if (p.isSinglePlaylistExport) "SINGLE PLAYLIST ARCHIVE" else "WARNING")
         val message = if (p.isSinglePlaylistExport) {
-            "THIS ARCHIVE ONLY EXPORTS ONE PLAYLIST (\"${p.singlePlaylistName ?: "PLAYLIST"}\", 0 FAVORITES, 0 SMART PLAYLISTS).\n\n" +
-                "REPLACING WILL WIPE ALL EXISTING PLAYLISTS, FAVORITES AND CUSTOM SMART PLAYLISTS."
+            hud("THIS ARCHIVE ONLY EXPORTS ONE PLAYLIST (\"") + (p.singlePlaylistName ?: hud("PLAYLIST")) +
+                hud("\", 0 FAVORITES, 0 SMART PLAYLISTS).\n\nREPLACING WILL WIPE ALL EXISTING PLAYLISTS, FAVORITES AND CUSTOM SMART PLAYLISTS.")
         } else {
             val sections = buildList {
-                if (p.hasCollections) add("${p.playlistCount} PLAYLISTS · ${p.likedCount} LIKED · ${p.smartPlaylistCount} SMART")
-                if (p.hasStats) add("PLAY STATS")
-                if (p.hasSettings) add("SETTINGS")
-                if (p.coverCount > 0u) add("${p.coverCount} COVERS")
+                if (p.hasCollections) add(hud("${p.playlistCount} PLAYLISTS · ${p.likedCount} LIKED · ${p.smartPlaylistCount} SMART"))
+                if (p.hasStats) add(hud("PLAY STATS"))
+                if (p.hasSettings) add(hud("SETTINGS"))
+                if (p.coverCount > 0u) add(hud("${p.coverCount} COVERS"))
             }.joinToString(" · ")
-            "REPLACE CURRENT DATA WITH ARCHIVE ($sections)? THIS CANNOT BE UNDONE."
+            hud("REPLACE CURRENT DATA WITH ARCHIVE (") + sections + hud(")? THIS CANNOT BE UNDONE.")
         }
         AlertDialog(
             onDismissRequest = { env.library.dismissPendingReplace() },
-            shape = RectangleShape,
+            shape = Orbit.shapes.dialog,
             containerColor = Orbit.Raised,
             title = {
                 Text(title, color = Orbit.Danger, style = OrbitType.ScreenTitle)
@@ -411,17 +434,17 @@ private fun BackupSyncPanel() {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
                     if (p.isSinglePlaylistExport) {
                         TextButton(onClick = { env.library.confirmPendingImport(replace = false, sourceRoot = sourceRoot) }) {
-                            Text("MERGE INSTEAD", color = Orbit.Teal, style = OrbitType.Button)
+                            Text(hud("MERGE INSTEAD"), color = Orbit.Teal, style = OrbitType.Button)
                         }
                     }
                     TextButton(onClick = { env.library.confirmPendingImport(replace = true, sourceRoot = sourceRoot) }) {
-                        Text(if (p.isSinglePlaylistExport) "REPLACE ALL" else "REPLACE", color = Orbit.Danger, style = OrbitType.Button)
+                        Text(hud(if (p.isSinglePlaylistExport) "REPLACE ALL" else "REPLACE"), color = Orbit.Danger, style = OrbitType.Button)
                     }
                 }
             },
             dismissButton = {
                 TextButton(onClick = { env.library.dismissPendingReplace() }) {
-                    Text("CANCEL", color = Orbit.TextDim, style = OrbitType.Button)
+                    Text(hud("CANCEL"), color = Orbit.TextDim, style = OrbitType.Button)
                 }
             },
         )
@@ -441,7 +464,7 @@ private fun CrossfadeRow() {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             SettingLabel("CROSSFADE", Modifier.weight(1f))
             Text(
-                if (value == 0) "OFF" else "$value S",
+                hud(if (value == 0) "OFF" else "$value S"),
                 color = if (value == 0) Orbit.TextDim else Orbit.Teal,
                 style = OrbitType.Numeric,
             )
@@ -468,8 +491,9 @@ private fun FolderRow(name: String, onRemove: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .heightIn(min = Dimens.Touch)
-            .background(Orbit.PanelDeep)
-            .border(BorderStroke(Dimens.Stroke, Orbit.LineSoft))
+            .clip(Orbit.shapes.row)
+            .background(Orbit.PanelDeep, Orbit.shapes.row)
+            .border(BorderStroke(Dimens.Stroke, Orbit.outline(Orbit.LineSoft)), Orbit.shapes.row)
             .padding(start = Space.M, end = Space.Xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -501,18 +525,20 @@ private fun ScanStatus(scan: ScanUi) {
     when (scan) {
         ScanUi.Idle -> Unit
         is ScanUi.Running -> Caption(
-            "SCANNING // ${scan.phase.uppercase()} // ${scan.scanned}/${scan.total}",
-            color = Orbit.Gold,
+            hud("SCANNING") + Orbit.pick(" // ", " · ") + label(scan.phase) + Orbit.pick(" // ", " · ") + "${scan.scanned}/${scan.total}",
+            color = Orbit.Caution,
         )
         is ScanUi.Done -> {
             val s = scan.summary
-            val cov = if (s.covers > 0u) " // ${s.covers} COVERS" else ""
+            val sep = Orbit.pick(" // ", " · ")
+            val cov = if (s.covers > 0u) sep + hud("${s.covers} COVERS") else ""
             Caption(
-                "DONE // +${s.addedTracks} ADDED // ${s.updatedTracks} UPDATED // -${s.removedTracks} REMOVED$cov",
+                hud("DONE") + sep + hud("+${s.addedTracks} ADDED") + sep + hud("${s.updatedTracks} UPDATED") + sep +
+                    hud("-${s.removedTracks} REMOVED") + cov,
                 color = Orbit.Teal,
             )
         }
-        is ScanUi.Failed -> Caption("FAILED // ${scan.message}", color = Orbit.Danger)
+        is ScanUi.Failed -> Caption(hud("FAILED") + Orbit.pick(" // ", " · ") + scan.message, color = Orbit.Danger)
     }
 }
 

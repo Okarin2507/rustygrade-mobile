@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -55,14 +56,16 @@ fun TrackRow(
     val accent = if (isCurrent) rememberReadableAccentOn(Orbit.Void, LocalAccent.current) else Orbit.Text
     val isLiked = track.id in LocalLikedIds.current
     Column(modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().clip(Orbit.shapes.row)) {
             if (isCurrent) {
                 // A faint accent wash fading out to the right, under an accent edge.
                 val wash = remember(accent) {
                     Brush.horizontalGradient(listOf(accent.withAlpha(Alpha.Wash), Orbit.Void.withAlpha(0f)))
                 }
                 Box(Modifier.matchParentSize().background(wash))
-                Box(Modifier.align(Alignment.CenterStart).width(Dimens.Rule).height(28.dp).background(accent))
+                if (!Orbit.isMaterial) {
+                    Box(Modifier.align(Alignment.CenterStart).width(Dimens.Rule).height(28.dp).background(accent))
+                }
             }
             Row(
                 Modifier
