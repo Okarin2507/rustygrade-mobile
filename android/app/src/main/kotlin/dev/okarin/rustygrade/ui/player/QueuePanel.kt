@@ -59,6 +59,7 @@ import dev.okarin.rustygrade.ui.icons.OrbitIcons
 import dev.okarin.rustygrade.ui.io
 import dev.okarin.rustygrade.ui.motion.PulseDot
 import dev.okarin.rustygrade.ui.motion.pressable
+import dev.okarin.rustygrade.ui.theme.iconClip
 import dev.okarin.rustygrade.ui.theme.Alpha
 import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
@@ -426,7 +427,7 @@ private fun QueueRow(
         }
         Icon(OrbitIcons.Grip, "Hold and drag to reorder", tint = Orbit.TextDim, modifier = Modifier.size(Space.Xxxl).padding(7.dp))
         Box(
-            Modifier.size(Dimens.Touch).clickable(enabled = !ghost, onClick = onRemove),
+            Modifier.size(Dimens.Touch).iconClip().clickable(enabled = !ghost, onClick = onRemove),
             contentAlignment = Alignment.Center,
         ) {
             Icon(OrbitIcons.X, "Remove from queue", tint = Orbit.TextDim, modifier = Modifier.size(Dimens.IconS))

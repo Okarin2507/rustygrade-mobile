@@ -61,6 +61,7 @@ import dev.okarin.rustygrade.ui.components.ScreenHeader
 import dev.okarin.rustygrade.ui.components.SpectrumBar
 import dev.okarin.rustygrade.ui.icons.OrbitIcons
 import dev.okarin.rustygrade.ui.motion.pressable
+import dev.okarin.rustygrade.ui.theme.iconClip
 import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
@@ -505,7 +506,7 @@ private fun FolderRow(name: String, onRemove: () -> Unit) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Box(Modifier.size(Dimens.Touch).pressable(pressedScale = 0.9f, onClick = onRemove), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(Dimens.Touch).iconClip().pressable(pressedScale = 0.9f, onClick = onRemove), contentAlignment = Alignment.Center) {
             Icon(OrbitIcons.X, "Remove folder", tint = Orbit.TextDim, modifier = Modifier.size(Dimens.IconS))
         }
     }

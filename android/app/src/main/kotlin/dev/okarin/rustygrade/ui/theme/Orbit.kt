@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +21,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
@@ -307,3 +310,6 @@ fun rememberReadableAccentOn(bg: Color, accent: Color = LocalAccent.current): Co
  * labels. Never apply it to user metadata.
  */
 fun tracked(s: String): String = if (Orbit.isMaterial) hud(s) else s.toList().joinToString(" ")
+
+/** Rounds an icon button so its press ripple is a circle in Material. Lonetrail keeps the square one. */
+fun Modifier.iconClip(): Modifier = if (Orbit.isMaterial) clip(CircleShape) else this

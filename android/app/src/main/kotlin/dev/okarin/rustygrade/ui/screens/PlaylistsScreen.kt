@@ -47,6 +47,7 @@ import dev.okarin.rustygrade.ui.motion.pressable
 import dev.okarin.rustygrade.ui.motion.rememberEnterScope
 import dev.okarin.rustygrade.ui.nav.PlaylistKind
 import dev.okarin.rustygrade.ui.nav.Route
+import dev.okarin.rustygrade.ui.theme.iconClip
 import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
@@ -359,7 +360,7 @@ private fun PlaylistOverflow(
 ) {
     Box {
         Box(
-            Modifier.size(Dimens.Touch).pressable(pressedScale = 0.9f, onClick = onOpen),
+            Modifier.size(Dimens.Touch).iconClip().pressable(pressedScale = 0.9f, onClick = onOpen),
             contentAlignment = Alignment.Center,
         ) {
             Icon(OrbitIcons.More, "Playlist actions", tint = Orbit.TextDim, modifier = Modifier.size(Dimens.IconMd))

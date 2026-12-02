@@ -43,6 +43,7 @@ import dev.okarin.rustygrade.ui.components.formatDuration
 import dev.okarin.rustygrade.ui.components.pluralCount
 import dev.okarin.rustygrade.ui.icons.OrbitIcons
 import dev.okarin.rustygrade.ui.io
+import dev.okarin.rustygrade.ui.theme.iconClip
 import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
@@ -270,7 +271,7 @@ private fun RuleCard(
                 },
                 modifier = Modifier.weight(1f),
             )
-            Box(Modifier.size(Dimens.Touch).clickable(onClick = onRemove), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(Dimens.Touch).iconClip().clickable(onClick = onRemove), contentAlignment = Alignment.Center) {
                 Icon(OrbitIcons.X, "Remove rule", tint = Orbit.TextDim, modifier = Modifier.size(Dimens.IconMd))
             }
         }

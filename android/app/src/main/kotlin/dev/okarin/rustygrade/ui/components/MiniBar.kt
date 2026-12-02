@@ -46,6 +46,7 @@ import dev.okarin.rustygrade.ui.LocalEnv
 import dev.okarin.rustygrade.ui.LocalPowerSaveMode
 import dev.okarin.rustygrade.ui.icons.OrbitIcons
 import dev.okarin.rustygrade.ui.motion.pressable
+import dev.okarin.rustygrade.ui.theme.iconClip
 import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.LocalAccent
 import dev.okarin.rustygrade.ui.theme.LocalMotionEnabled
@@ -204,7 +205,7 @@ fun MiniBar(onExpand: () -> Unit, modifier: Modifier = Modifier) {
                 )
             }
             Box(
-                Modifier.size(Dimens.Touch).clickable(enabled = canNext, role = Role.Button) { env.playback.next() },
+                Modifier.size(Dimens.Touch).iconClip().clickable(enabled = canNext, role = Role.Button) { env.playback.next() },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(OrbitIcons.Skipforward, "Next track", tint = if (canNext) Orbit.Text else Orbit.TextMute, modifier = Modifier.size(Dimens.IconMd))

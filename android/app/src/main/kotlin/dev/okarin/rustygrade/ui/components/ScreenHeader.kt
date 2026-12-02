@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.okarin.rustygrade.ui.icons.OrbitIcons
 import dev.okarin.rustygrade.ui.motion.pressable
+import dev.okarin.rustygrade.ui.theme.iconClip
 import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.LocalAccent
 import dev.okarin.rustygrade.ui.theme.Orbit
@@ -51,7 +52,7 @@ fun ScreenHeader(
     ) {
         if (onBack != null) {
             Box(
-                Modifier.size(Dimens.Touch).pressable(pressedScale = 0.9f, onClick = onBack),
+                Modifier.size(Dimens.Touch).iconClip().pressable(pressedScale = 0.9f, onClick = onBack),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(OrbitIcons.Arrowleft, "Back", tint = Orbit.Text, modifier = Modifier.size(Dimens.IconM))

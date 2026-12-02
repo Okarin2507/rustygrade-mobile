@@ -61,6 +61,7 @@ import dev.okarin.rustygrade.ui.components.pluralCount
 import dev.okarin.rustygrade.ui.icons.OrbitIcons
 import dev.okarin.rustygrade.ui.io
 import dev.okarin.rustygrade.ui.nav.Route
+import dev.okarin.rustygrade.ui.theme.iconClip
 import dev.okarin.rustygrade.ui.theme.Alpha
 import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.LocalAccent
@@ -144,6 +145,7 @@ fun LibraryScreen() {
             Box(
                 Modifier
                     .size(Dimens.Touch)
+                    .iconClip()
                     .clickable(enabled = !scanningNow, role = Role.Button) { env.scan() },
                 contentAlignment = Alignment.Center,
             ) {
@@ -367,7 +369,7 @@ private fun ScanStrip(scan: ScanUi, onCancel: () -> Unit) {
                 color = Orbit.Danger,
                 style = OrbitType.RowMeta,
             )
-            Box(Modifier.size(Dimens.Touch).clickable(role = Role.Button) { dismiss() }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(Dimens.Touch).iconClip().clickable(role = Role.Button) { dismiss() }, contentAlignment = Alignment.Center) {
                 Icon(OrbitIcons.X, "Dismiss", tint = Orbit.Danger, modifier = Modifier.size(Dimens.IconS))
             }
         }
@@ -400,7 +402,7 @@ private fun ScanStrip(scan: ScanUi, onCancel: () -> Unit) {
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Box(Modifier.size(Dimens.Touch).clickable(role = Role.Button) { dismiss() }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(Dimens.Touch).iconClip().clickable(role = Role.Button) { dismiss() }, contentAlignment = Alignment.Center) {
                     Icon(OrbitIcons.X, "Dismiss", tint = Orbit.Teal, modifier = Modifier.size(Dimens.IconS))
                 }
             }

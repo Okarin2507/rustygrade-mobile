@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import dev.okarin.rustygrade.ui.icons.OrbitIcons
 import dev.okarin.rustygrade.ui.motion.PulseDot
 import dev.okarin.rustygrade.ui.motion.pressable
+import dev.okarin.rustygrade.ui.theme.iconClip
 import dev.okarin.rustygrade.ui.theme.Alpha
 import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.LocalAccent
@@ -116,7 +117,7 @@ fun TrackRow(
                 if (isLiked) Icon(OrbitIcons.Heartfilled, "Favorite", tint = Orbit.Danger, modifier = Modifier.size(Dimens.IconXs))
                 Text(formatDuration(track.durationSecs), color = Orbit.TextDim, style = OrbitType.Numeric, maxLines = 1)
                 Box(
-                    Modifier.size(Dimens.Touch).clickable(onClick = onMore),
+                    Modifier.size(Dimens.Touch).iconClip().clickable(onClick = onMore),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(OrbitIcons.More, "More", tint = Orbit.TextDim, modifier = Modifier.size(Dimens.IconM))

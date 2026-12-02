@@ -70,6 +70,7 @@ import dev.okarin.rustygrade.ui.nav.PlaylistKind
 import dev.okarin.rustygrade.ui.nav.Route
 import dev.okarin.rustygrade.ui.player.dragReorder
 import dev.okarin.rustygrade.ui.player.rememberDragReorderState
+import dev.okarin.rustygrade.ui.theme.iconClip
 import dev.okarin.rustygrade.ui.theme.Alpha
 import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
@@ -245,7 +246,7 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
                 }
                 Box {
                     Box(
-                        Modifier.size(Dimens.Touch).pressable(pressedScale = 0.9f) { menuOpen = true },
+                        Modifier.size(Dimens.Touch).iconClip().pressable(pressedScale = 0.9f) { menuOpen = true },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(OrbitIcons.More, "More", tint = Orbit.Text, modifier = Modifier.size(Dimens.IconM))
