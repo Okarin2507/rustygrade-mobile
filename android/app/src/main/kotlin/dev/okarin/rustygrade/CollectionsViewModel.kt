@@ -14,6 +14,7 @@ import dev.okarin.rustygrade.ui.nav.PlaylistKind
 import java.io.OutputStream
 import java.io.PushbackInputStream
 import java.nio.charset.StandardCharsets
+import dev.okarin.rustygrade.ui.theme.Notice
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.caps
 import dev.okarin.rustygrade.ui.theme.hud
@@ -37,8 +38,8 @@ import uniffi.rustygrade_ffi.SmartPlaylistInfo
 sealed interface PlaylistIoUi {
     data object Idle : PlaylistIoUi
     data class Busy(val message: String) : PlaylistIoUi
-    data class Done(val message: String) : PlaylistIoUi
-    data class Failed(val message: String) : PlaylistIoUi
+    data class Done(val message: Notice) : PlaylistIoUi
+    data class Failed(val message: Notice) : PlaylistIoUi
 }
 
 /**
@@ -211,12 +212,14 @@ class CollectionsViewModel(app: Application) : AndroidViewModel(app) {
                                     engine.importM3uPlaylist(content, displayName, null).also { refresh() }
                                 }
                                 val matched = r.matchedExact + r.matchedRemapped + r.matchedMetadata
-                                hud("IMPORTED") + " \"${r.playlistName}\"" + Orbit.pick(" // ", " · ") +
-                                    hud(
-                                        "$matched MATCHED " +
-                                            "(${r.matchedExact} EXACT, ${r.matchedRemapped} REMAPPED, ${r.matchedMetadata} METADATA) · " +
-                                            "${r.unmatched} UNMATCHED",
-                                    )
+                                Notice {
+                                    hud("IMPORTED") + " \"${r.playlistName}\"" + Orbit.pick(" // ", " · ") +
+                                        hud(
+                                            "$matched MATCHED " +
+                                                "(${r.matchedExact} EXACT, ${r.matchedRemapped} REMAPPED, ${r.matchedMetadata} METADATA) · " +
+                                                "${r.unmatched} UNMATCHED",
+                                        )
+                                }
                             }
                             PlaylistImportKind.ZIP -> {
                                 val bundle = BackupArchive.readZip(pushback) {
@@ -230,10 +233,12 @@ class CollectionsViewModel(app: Application) : AndroidViewModel(app) {
                                     engine.importBackup(collectionsOnly, false, null).also { refresh() }
                                 }
                                 val coversNote = if (r.coversRestored > 0u) ", ${r.coversRestored} COVERS" else ""
-                                hud(
-                                    "IMPORTED ZIP // ${r.playlistCount} PLAYLISTS · " +
-                                        "${r.tracksExact} EXACT, ${r.tracksRemapped} REMAPPED, ${r.tracksUnmatched} UNMATCHED$coversNote",
-                                )
+                                Notice {
+                                    hud(
+                                        "IMPORTED ZIP // ${r.playlistCount} PLAYLISTS · " +
+                                            "${r.tracksExact} EXACT, ${r.tracksRemapped} REMAPPED, ${r.tracksUnmatched} UNMATCHED$coversNote",
+                                    )
+                                }
                             }
                         }
                     }
@@ -243,7 +248,7 @@ class CollectionsViewModel(app: Application) : AndroidViewModel(app) {
                 _ioUi.value = PlaylistIoUi.Idle
                 throw e
             } catch (e: Exception) {
-                val msg = caps(e.message ?: "Playlist import failed")
+                val msg = Notice { caps(e.message ?: "Playlist import failed") }
                 _ioUi.value = PlaylistIoUi.Failed(msg)
             }
         }

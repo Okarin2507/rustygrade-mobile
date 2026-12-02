@@ -303,8 +303,8 @@ private fun FetchAnalyzePanel() {
                 val detail = if (f.detail.isNotBlank()) "$sep${f.detail}" else ""
                 Caption("${hud(f.kind)}$sep$progress$extra$detail", color = Orbit.Caution)
             }
-            is FetchUi.Done -> Caption("${hud("DONE")}${Orbit.pick(" // ", " · ")}${f.message}", color = Orbit.Teal)
-            is FetchUi.Failed -> Caption("${hud("FAILED")}${Orbit.pick(" // ", " · ")}${f.message}", color = Orbit.Danger)
+            is FetchUi.Done -> Caption("${hud("DONE")}${Orbit.pick(" // ", " · ")}${f.message.text}", color = Orbit.Teal)
+            is FetchUi.Failed -> Caption("${hud("FAILED")}${Orbit.pick(" // ", " · ")}${f.message.text}", color = Orbit.Danger)
         }
     }
 }
@@ -403,8 +403,8 @@ private fun BackupSyncPanel() {
         when (val b = backupUi) {
             BackupUi.Idle -> Unit
             BackupUi.Busy -> Caption(hud("PROCESSING BACKUP..."), color = Orbit.Caution)
-            is BackupUi.Done -> Caption(b.message, color = Orbit.Teal)
-            is BackupUi.Failed -> Caption(b.message, color = Orbit.Danger)
+            is BackupUi.Done -> Caption(b.message.text, color = Orbit.Teal)
+            is BackupUi.Failed -> Caption(b.message.text, color = Orbit.Danger)
         }
     }
 

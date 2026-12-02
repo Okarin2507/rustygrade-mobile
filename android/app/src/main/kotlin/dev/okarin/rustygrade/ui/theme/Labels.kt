@@ -22,9 +22,9 @@ private val WORD = Regex("[\\p{L}\\p{N}]+")
 internal fun isHud(s: String): Boolean = s.any(Char::isLetter) && s.none(Char::isLowerCase)
 
 /** `"BATTERY OPTIMISATION"` to `"Battery optimisation"`, `"ERROR // SAVE"` to `"Error · save"`. */
-internal fun sentenceCase(label: String): String {
+internal fun sentenceCase(label: String, continues: Boolean = false): String {
     val s = label.replace('_', ' ').replace(" // ", " · ")
-    var first = true
+    var first = !continues
     return WORD.replace(s) { m ->
         val word = m.value
         val before = s.substring(0, m.range.first).trimEnd()
@@ -45,6 +45,17 @@ internal fun sentenceCase(label: String): String {
  * unchanged. Never pass user metadata.
  */
 fun hud(s: String): String = if (Orbit.isMaterial && isHud(s)) sentenceCase(s) else s
+
+/** [hud] for a part that continues a line (`USB: … · waiting for playback`): no leading capital. */
+fun hudNext(s: String): String = if (Orbit.isMaterial && isHud(s)) sentenceCase(s, continues = true) else s
+
+/**
+ * A banner's text, worded when it is drawn: a banner still on screen follows a theme switch. [build]
+ * reads the theme, so call [text] in composition.
+ */
+class Notice(private val build: () -> String) {
+    val text: String get() = build()
+}
 
 /** Text Lonetrail shows in capitals (metadata and status lines); Material keeps it as written. */
 fun caps(s: String): String = if (Orbit.isMaterial) s else s.uppercase()

@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewModelScope
 import dev.okarin.rustygrade.media.PlaybackHub
 import dev.okarin.rustygrade.storage.BackupArchive
+import dev.okarin.rustygrade.ui.theme.Notice
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.caps
 import dev.okarin.rustygrade.ui.theme.hud
@@ -53,8 +54,8 @@ sealed interface ScanUi {
 sealed interface BackupUi {
     data object Idle : BackupUi
     data object Busy : BackupUi
-    data class Done(val message: String) : BackupUi
-    data class Failed(val message: String) : BackupUi
+    data class Done(val message: Notice) : BackupUi
+    data class Failed(val message: Notice) : BackupUi
 }
 
 sealed interface FetchUi {
@@ -66,8 +67,8 @@ sealed interface FetchUi {
         val found: Int,
         val detail: String = "",
     ) : FetchUi
-    data class Done(val message: String) : FetchUi
-    data class Failed(val message: String) : FetchUi
+    data class Done(val message: Notice) : FetchUi
+    data class Failed(val message: Notice) : FetchUi
 }
 
 data class PendingBackupImport(
@@ -75,6 +76,9 @@ data class PendingBackupImport(
     val bundle: BackupBundleDto,
     val preview: BackupPreviewDto,
 )
+
+/** The exception's own message, or [fallback] (a HUD label). */
+internal fun failure(e: Exception, fallback: String): Notice = Notice { e.message?.let(::caps) ?: hud(fallback) }
 
 class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val engine = (app as RustygradeApp).engine
@@ -327,13 +331,13 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val coverWord = if (coverCount == 1) "COVER FILE" else "COVER FILES"
                 BackupUi.Done(
-                    hud(if (coverCount > 0) "EXPORTED BACKUP ZIP ($coverCount $coverWord)" else "EXPORTED BACKUP ZIP"),
+                    Notice { hud(if (coverCount > 0) "EXPORTED BACKUP ZIP ($coverCount $coverWord)" else "EXPORTED BACKUP ZIP") },
                 )
             } catch (e: CancellationException) {
                 _backupUi.value = BackupUi.Idle
                 throw e
             } catch (e: Exception) {
-                BackupUi.Failed(e.message?.let(::caps) ?: hud("EXPORT FAILED"))
+                BackupUi.Failed(failure(e, "EXPORT FAILED"))
             }
         }
     }
@@ -358,7 +362,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 _backupUi.value = BackupUi.Idle
                 throw e
             } catch (e: Exception) {
-                _backupUi.value = BackupUi.Failed(e.message?.let(::caps) ?: hud("IMPORT FAILED"))
+                _backupUi.value = BackupUi.Failed(failure(e, "IMPORT FAILED"))
             }
         }
     }
@@ -392,7 +396,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 _backupUi.value = BackupUi.Idle
                 throw e
             } catch (e: Exception) {
-                _backupUi.value = BackupUi.Failed(e.message?.let(::caps) ?: hud("IMPORT FAILED"))
+                _backupUi.value = BackupUi.Failed(failure(e, "IMPORT FAILED"))
             }
         }
     }
@@ -411,10 +415,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         playback.refreshFx()
         playback.syncLibrary()
         _backupUi.value = BackupUi.Done(
-            hud(
-                "IMPORTED // ${r.playlistCount} PLAYLISTS // ${r.likedCount} LIKED // ${r.statsTrackCount} STATS // " +
-                    "${r.tracksRemapped} REMAPPED, ${r.tracksExact} EXACT, ${r.tracksUnmatched} UNMATCHED",
-            ),
+            Notice {
+                hud(
+                    "IMPORTED // ${r.playlistCount} PLAYLISTS // ${r.likedCount} LIKED // ${r.statsTrackCount} STATS // " +
+                        "${r.tracksRemapped} REMAPPED, ${r.tracksExact} EXACT, ${r.tracksUnmatched} UNMATCHED",
+                )
+            },
         )
     }
 
@@ -442,7 +448,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 if (missing.isEmpty()) {
-                    _fetchUi.value = FetchUi.Done(hud("ALL ${allTracks.size} TRACKS ALREADY HAVE LYRICS"))
+                    _fetchUi.value = FetchUi.Done(Notice { hud("ALL ${allTracks.size} TRACKS ALREADY HAVE LYRICS") })
                     return@launch
                 }
                 var found = 0
@@ -457,12 +463,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                         if (saved) found++
                     }
                 }
-                _fetchUi.value = FetchUi.Done(hud("LYRICS // $found/${missing.size} FETCHED & CACHED"))
+                _fetchUi.value = FetchUi.Done(Notice { hud("LYRICS // $found/${missing.size} FETCHED & CACHED") })
             } catch (e: CancellationException) {
                 _fetchUi.value = FetchUi.Idle
                 throw e
             } catch (e: Exception) {
-                _fetchUi.value = FetchUi.Failed(e.message?.let(::caps) ?: hud("LYRICS FETCH FAILED"))
+                _fetchUi.value = FetchUi.Failed(failure(e, "LYRICS FETCH FAILED"))
             }
         }
     }
@@ -478,7 +484,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                     engine.loadLibrarySnapshot("album").albums.filter { it.thumbPath == null && it.fullPath == null }
                 }
                 if (missingAlbums.isEmpty()) {
-                    _fetchUi.value = FetchUi.Done(hud("ALL ALBUMS ALREADY HAVE COVERS"))
+                    _fetchUi.value = FetchUi.Done(Notice { hud("ALL ALBUMS ALREADY HAVE COVERS") })
                     return@launch
                 }
                 val s = _settings.value
@@ -518,12 +524,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 if (found > 0) reload()
-                _fetchUi.value = FetchUi.Done(hud("COVERS // $found/${missingAlbums.size} ALBUMS UPDATED"))
+                _fetchUi.value = FetchUi.Done(Notice { hud("COVERS // $found/${missingAlbums.size} ALBUMS UPDATED") })
             } catch (e: CancellationException) {
                 _fetchUi.value = FetchUi.Idle
                 throw e
             } catch (e: Exception) {
-                _fetchUi.value = FetchUi.Failed(e.message?.let(::caps) ?: hud("COVER FETCH FAILED"))
+                _fetchUi.value = FetchUi.Failed(failure(e, "COVER FETCH FAILED"))
             }
         }
     }
@@ -548,7 +554,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (targets.isEmpty()) {
                     if (!silentIfUpToDate) {
-                        _fetchUi.value = FetchUi.Done(hud("ALL ${allTracks.size} TRACKS ALREADY HAVE REPLAYGAIN"))
+                        _fetchUi.value = FetchUi.Done(Notice { hud("ALL ${allTracks.size} TRACKS ALREADY HAVE REPLAYGAIN") })
                     }
                     return@launch
                 }
@@ -561,13 +567,13 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 playback.refreshFx()
                 val skippedText = if (summary.skipped > 0) " (${summary.skipped} SKIPPED)" else ""
                 _fetchUi.value = FetchUi.Done(
-                    hud("REPLAYGAIN // ${summary.scanned} TRACKS // ${summary.albums} ALBUMS$skippedText"),
+                    Notice { hud("REPLAYGAIN // ${summary.scanned} TRACKS // ${summary.albums} ALBUMS$skippedText") },
                 )
             } catch (e: CancellationException) {
                 _fetchUi.value = FetchUi.Idle
                 throw e
             } catch (e: Exception) {
-                _fetchUi.value = FetchUi.Failed(e.message?.let(::caps) ?: hud("REPLAYGAIN SCAN FAILED"))
+                _fetchUi.value = FetchUi.Failed(failure(e, "REPLAYGAIN SCAN FAILED"))
             }
         }
     }
@@ -597,16 +603,16 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 reload()
                 playback.syncLibrary()
                 playback.refreshFx()
-                val msg = hud("REPLAYGAIN SCANNED (${summary.scanned}/${tracks.size} TRACKS)")
+                val msg = Notice { hud("REPLAYGAIN SCANNED (${summary.scanned}/${tracks.size} TRACKS)") }
                 _fetchUi.value = FetchUi.Done(msg)
-                onDone(msg)
+                onDone(msg.text)
             } catch (e: CancellationException) {
                 _fetchUi.value = FetchUi.Idle
                 throw e
             } catch (e: Exception) {
-                val msg = e.message?.let(::caps) ?: hud("REPLAYGAIN SCAN FAILED")
+                val msg = failure(e, "REPLAYGAIN SCAN FAILED")
                 _fetchUi.value = FetchUi.Failed(msg)
-                onDone(msg)
+                onDone(msg.text)
             }
         }
     }

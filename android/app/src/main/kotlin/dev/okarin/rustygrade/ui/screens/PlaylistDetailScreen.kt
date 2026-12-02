@@ -316,8 +316,8 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
         when (val status = ioUi) {
             PlaylistIoUi.Idle -> Unit
             is PlaylistIoUi.Busy -> IoStatusBanner(status.message, Orbit.Gold, onDismiss = null)
-            is PlaylistIoUi.Done -> IoStatusBanner(status.message, Orbit.Teal, onDismiss = { env.collections.clearIoStatus() })
-            is PlaylistIoUi.Failed -> IoStatusBanner(status.message, Orbit.Danger, onDismiss = { env.collections.clearIoStatus() })
+            is PlaylistIoUi.Done -> IoStatusBanner(status.message.text, Orbit.Teal, onDismiss = { env.collections.clearIoStatus() })
+            is PlaylistIoUi.Failed -> IoStatusBanner(status.message.text, Orbit.Danger, onDismiss = { env.collections.clearIoStatus() })
         }
 
         when {
